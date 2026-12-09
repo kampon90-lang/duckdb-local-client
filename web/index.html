@@ -1424,9 +1424,9 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     const SQL_KEYWORDS = [
       "SELECT", "FROM", "WHERE", "AS", "AND", "OR", "NOT", "IN", "IS", "NULL",
       "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "FULL", "CROSS", "NATURAL", "ON", "USING",
-      "GROUP", "BY", "HAVING", "ORDER", "ASC", "DESC", "LIMIT", "OFFSET", "NULLS", "FIRST", "LAST",
+      "GROUP", "GROUPING", "BY", "HAVING", "ORDER", "ASC", "DESC", "LIMIT", "OFFSET", "NULLS", "FIRST", "LAST",
       "DISTINCT", "ALL", "UNION", "INTERSECT", "EXCEPT", "CASE", "WHEN", "THEN", "ELSE", "END",
-      "CREATE", "REPLACE", "TABLE", "VIEW", "TEMP", "TEMPORARY", "DROP", "ALTER", "CASCADE", "IF", "EXISTS",
+      "CREATE", "REPLACE", "TABLE", "VIEW", "TEMP", "TEMPORARY", "DROP", "ALTER", "CASCADE", "IF", "EXISTS", "FOR",
       "INSERT", "INTO", "VALUES", "VALUE", "UPDATE", "SET", "DELETE", "WITH", "RECURSIVE", "BETWEEN", "LIKE", "CAST",
       "TRUE", "FALSE", "OVER", "PARTITION", "WINDOW", "ROWS", "RANGE", "GROUPS", "UNBOUNDED", "PRECEDING", "FOLLOWING", "CURRENT", "ROW",
 
@@ -1770,7 +1770,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       const SPACE_BEFORE_PAREN_KW = new Set([
         "IN", "ON", "AS", "AND", "OR", "NOT", "WHERE", "HAVING", "USING", "VALUES", "OVER",
         "EXCLUDE", "RENAME", "COPY", "PARTITION_BY", "EXISTS", "FROM", "JOIN", "WHEN", "THEN",
-        "ELSE", "CASE", "TO", "SET", "WITH", "SELECT", "DISTINCT"
+        "ELSE", "CASE", "TO", "SET", "WITH", "SELECT", "DISTINCT", "FOR"
       ]);
 
       const INDENT_UNIT = "  ";
