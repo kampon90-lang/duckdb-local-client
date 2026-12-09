@@ -85,6 +85,17 @@
       border-color: #92400e;
       background: #2b2111;
     }
+    .pill-btn.ram-pill {
+      color: #c4b5fd;
+      border-color: #5b21b6;
+      background: #1e1633;
+      font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+    }
+    .pill-btn.ram-pill.warn {
+      color: #fde68a;
+      border-color: #b45309;
+      background: #2e2010;
+    }
     button, select {
       background: #262b36;
       color: var(--text);
@@ -195,6 +206,22 @@
     .sidebar-head button { padding: 3px 6px; font-size: 11px; }
     .btn-excel { border-color: #166534; color: #86efac; }
     .btn-gis { border-color: #0e7490; color: #67e8f9; }
+    .gis-enc-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #14171e;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .gis-enc-row select {
+      flex: 1;
+      padding: 2px 6px;
+      font-size: 11.5px;
+      background: #0d0f13;
+    }
     .sidebar-filter {
       padding: 7px 10px;
       border-bottom: 1px solid var(--border);
@@ -269,6 +296,8 @@
     .obj-icon-btn:hover { opacity: 1; }
     .obj-expand-btn { color: #93c5fd; }
     .obj-stats-btn { color: #c084fc; }
+    .obj-sql-btn { color: #67e8f9; font-size: 10px; font-weight: 700; }
+    .obj-mat-btn { color: #fde047; font-size: 10px; font-weight: 700; }
     .obj-drop-btn {
       color: #fca5a5;
       border-color: transparent;
@@ -382,11 +411,77 @@
       border-radius: 3px;
     }
     .q-tab-close:hover { opacity: 1; background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .q-tab-rename {
+      width: 110px;
+      background: #0d0f13;
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      padding: 1px 4px;
+      font-size: 12px;
+      outline: none;
+    }
     .tab-add-btn {
       padding: 3px 8px;
       font-size: 11.5px;
       margin-bottom: 4px;
       flex-shrink: 0;
+    }
+    .sql-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      margin-bottom: 4px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #1a1e27;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: default;
+      user-select: none;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .sql-status:hover { background: #232834; }
+    .sql-status .sql-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #64748b;
+    }
+    .sql-status.checking,
+    .sql-status.busy {
+      color: #fde68a;
+      border-color: #92400e;
+      background: #2b2111;
+    }
+    .sql-status.checking .sql-dot,
+    .sql-status.busy .sql-dot {
+      background: #facc15;
+    }
+    .sql-status.ok {
+      color: #86efac;
+      border-color: #166534;
+      background: #14291d;
+      cursor: pointer;
+    }
+    .sql-status.ok .sql-dot {
+      background: #22c55e;
+      box-shadow: 0 0 6px rgba(34, 197, 94, 0.75);
+    }
+    .sql-status.error {
+      color: #fca5a5;
+      border-color: #991b1b;
+      background: #2c1517;
+      cursor: pointer;
+    }
+    .sql-status.error .sql-dot {
+      background: #ef4444;
+      box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
     }
     .editor-tools {
       display: flex;
@@ -436,6 +531,214 @@
     .helper-desc {
       font-size: 11.5px;
       color: var(--muted);
+    }
+    .helper-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 6px 8px 6px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 6px;
+    }
+    .helper-head span {
+      margin-right: auto;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .helper-head button {
+      padding: 2px 7px;
+      font-size: 11px;
+    }
+    .helper-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .helper-row-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .helper-row-actions {
+      display: flex;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .helper-row-actions button {
+      padding: 1px 5px;
+      font-size: 11px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+    }
+    .helper-row-actions button:hover {
+      background: #374151;
+      color: var(--text);
+    }
+    .helper-badge {
+      display: inline-block;
+      font-size: 9.5px;
+      padding: 0 5px;
+      border-radius: 3px;
+      margin-right: 4px;
+      font-weight: 700;
+      background: #3b2f16;
+      color: #fde047;
+      vertical-align: middle;
+    }
+    .helper-badge.gis { background: #0f2936; color: #67e8f9; }
+    .helper-badge.csv { background: #14291d; color: #86efac; }
+    .helper-foot {
+      margin-top: 6px;
+      padding: 6px 8px 2px 8px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.68);
+      z-index: 90;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 640px;
+      max-width: 96vw;
+      max-height: 88vh;
+      background: var(--panel);
+      border: 1px solid #3a4254;
+      border-radius: 10px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: #14171e;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .modal-head .modal-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .modal-body {
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 10px 14px;
+      background: #14171e;
+      border-top: 1px solid var(--border);
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .field-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+      width: 100%;
+      background: #0d0f13;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .field-group textarea {
+      font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+      min-height: 180px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .field-group input:focus,
+    .field-group select:focus,
+    .field-group textarea:focus {
+      border-color: var(--accent);
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .preset-row button {
+      padding: 2px 8px;
+      font-size: 11.5px;
+    }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .stat-card {
+      background: #12151c;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+    .stat-card .stat-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .stat-card .stat-val {
+      font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+      font-size: 13px;
+      color: var(--text);
+      word-break: break-all;
+    }
+    .cell-inspector-text {
+      width: 100%;
+      min-height: 260px;
+      max-height: 55vh;
+      background: #0d0f13;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
     }
 
     /* History Drawer */
@@ -742,6 +1045,7 @@
       <span class="title">DuckDB Local</span>
       <span id="connPill" class="pill">● Connecting...</span>
       <span id="threadPill" class="pill">threads: ...</span>
+      <button id="ramPill" class="pill-btn ram-pill" title="ดูการใช้ RAM และตั้งค่า Memory Limit / Spill-to-Disk">RAM: ...</button>
       <button id="spatialPill" class="pill-btn spatial-off" title="คลิกเพื่อติดตั้งหรือโหลด DuckDB Spatial Extension">Spatial: ...</button>
     </div>
 
@@ -769,7 +1073,7 @@
       <input id="chkBom" type="checkbox" checked />
       BOM
     </label>
-    <button id="btnExportFull" title="Export ผลลัพธ์ทั้งหมด (CSV / Parquet / KML / GeoJSON / GPKG / SHP)">Export Full</button>
+    <button id="btnExportFull" title="Export ผลลัพธ์ทั้งหมด (CSV / Excel .xlsx / Parquet / KML / GeoJSON / GPKG / SHP)">Export Full</button>
     <button id="btnExit" class="danger">Exit</button>
   </header>
 
@@ -796,6 +1100,14 @@
         <button id="btnClearAll" class="danger" title="ลบ Table และ View ทั้งหมด">Clear</button>
         <button id="btnRefreshSchema" title="รีเฟรช Schema">↻</button>
       </div>
+      <div class="gis-enc-row">
+        <span>GIS (.shp):</span>
+        <select id="gisEncoding" title="รหัสภาษาสำหรับไฟล์ Shapefile (.shp) ภาษาไทย">
+          <option value="auto" selected>Auto (.cpg / ตรวจไทยอัตโนมัติ)</option>
+          <option value="WINDOWS-874">ภาษาไทย (WINDOWS-874)</option>
+          <option value="UTF-8">UTF-8</option>
+        </select>
+      </div>
       <div class="sidebar-filter">
         <input id="schemaFilter" type="text" placeholder="ค้นหาตารางหรือคอลัมน์..." />
       </div>
@@ -805,15 +1117,21 @@
     <main class="workspace">
       <div class="editor-bar">
         <button id="btnFormat" class="tab-add-btn" title="จัดรูปแบบ SQL (Alt+F)">Format (Alt+F)</button>
+        <button id="sqlStatusPill" type="button" class="sql-status empty" title="พร้อมตรวจสอบ SQL">
+          <span class="sql-dot"></span>
+          <span id="sqlStatusText">Ready</span>
+        </button>
         <div id="tabsContainer" class="tabs-scroll"></div>
         <button id="btnAddTab" class="tab-add-btn" title="เปิดแท็บ SQL ใหม่">+</button>
         <div class="editor-tools">
           <button id="btnOpenSql" title="เปิดไฟล์ .sql">Open .sql</button>
           <button id="btnSaveSql" title="บันทึกแท็บปัจจุบันเป็นไฟล์ .sql (Ctrl+S)">Save .sql</button>
+          <button id="btnCustomSnippets" title="แม่แบบ SQL ที่สร้างเอง (บันทึกเป็น snippets.json)">★ Snippets ▾</button>
           <button id="btnGisHelper" class="btn-gis" title="แม่แบบ SQL งานแผนที่และระบาดวิทยา">GIS / ระบาด ▾</button>
           <button id="btnCsvHelper" title="แทรกพารามิเตอร์สำหรับไฟล์ CSV เจ้าปัญหา">CSV Helper ▾</button>
           <button id="btnHistory" title="ดูประวัติคำสั่ง SQL ที่เคยรัน">History</button>
 
+          <div id="customSnippetsMenu" class="helper-menu"></div>
           <div id="gisHelperMenu" class="helper-menu"></div>
           <div id="csvHelperMenu" class="helper-menu"></div>
         </div>
@@ -860,6 +1178,123 @@
 
   <div id="acPopup" class="ac-popup"></div>
 
+  <!-- Cell Inspector Modal -->
+  <div id="cellModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="cellModalTitle" class="modal-title">Cell Inspector</span>
+        <span id="cellModalMeta" class="pill">0 chars</span>
+        <button id="btnCloseCellModal" style="padding:2px 8px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="cellInspectorText" class="cell-inspector-text" readonly></textarea>
+      </div>
+      <div class="modal-foot">
+        <button id="btnPrettyCellJson" style="display:none;">Pretty JSON</button>
+        <button id="btnCopyCellVal" class="primary">Copy</button>
+        <button id="btnCancelCellModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Snippet Editor Modal -->
+  <div id="snippetModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="snippetModalTitle" class="modal-title">สร้าง Custom Snippet</span>
+        <button id="btnCloseSnippetModal" style="padding:2px 8px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label for="snipTitleInput">ชื่อแม่แบบ (Title)</label>
+          <input id="snipTitleInput" type="text" placeholder="เช่น สรุปยอดสัตว์รายตำบล" />
+        </div>
+        <div class="field-group">
+          <label for="snipCatInput">หมวดหมู่ (แสดงในเมนู)</label>
+          <select id="snipCatInput">
+            <option value="custom">ทั่วไป (★ Snippets)</option>
+            <option value="gis">GIS / ระบาด (แสดงใน ★ Snippets + GIS)</option>
+            <option value="csv">CSV Helper (แสดงใน ★ Snippets + CSV)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="snipDescInput">คำอธิบายสั้นๆ (ไม่บังคับ)</label>
+          <input id="snipDescInput" type="text" placeholder="อธิบายการใช้งานแม่แบบนี้..." />
+        </div>
+        <div class="field-group">
+          <label for="snipCodeInput">คำสั่ง SQL</label>
+          <textarea id="snipCodeInput" spellcheck="false" placeholder="พิมพ์หรือวางคำสั่ง SQL ที่ต้องการบันทึก..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span id="snipFileHint" style="margin-right:auto; font-size:11px; color:var(--muted);">จะบันทึกไว้ที่ snippets.json ข้างตัวโปรแกรม</span>
+        <button id="btnCancelSnippetModal">ยกเลิก</button>
+        <button id="btnSaveSnippetModal" class="primary">บันทึก (snippets.json)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RAM & Spill-to-Disk Settings Modal -->
+  <div id="resourceModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:540px;">
+      <div class="modal-head">
+        <span class="modal-title">RAM Monitor & Spill-to-Disk Settings</span>
+        <button id="btnCloseResourceModal" style="padding:2px 8px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label">RAM ที่ DuckDB ใช้อยู่</div>
+            <div id="resStatMem" class="stat-val">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Spill-to-Disk (Temp)</div>
+            <div id="resStatTemp" class="stat-val">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Memory Limit ปัจจุบัน</div>
+            <div id="resStatLimit" class="stat-val">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">CPU Threads</div>
+            <div id="resStatThreads" class="stat-val">-</div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="resMemLimitInput">กำหนด Memory Limit (ว่างไว้ = Auto ของ DuckDB)</label>
+          <input id="resMemLimitInput" type="text" placeholder="เช่น 4GB, 8GB, 512MB หรือ 70%" />
+          <div class="preset-row">
+            <button type="button" data-mem-preset="2GB">2GB</button>
+            <button type="button" data-mem-preset="4GB">4GB</button>
+            <button type="button" data-mem-preset="8GB">8GB</button>
+            <button type="button" data-mem-preset="12GB">12GB</button>
+            <button type="button" data-mem-preset="">Auto</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="resTempDirInput">โฟลเดอร์ Spill-to-Disk (temp_directory)</label>
+          <div class="field-row">
+            <input id="resTempDirInput" type="text" placeholder="ว่างไว้ = ค่าเริ่มต้น (ใช้พื้นที่ดิสก์เมื่อ RAM ไม่พอ)" />
+            <button type="button" id="btnPickTempDir" style="white-space:nowrap;">เลือกโฟลเดอร์...</button>
+            <button type="button" id="btnClearTempDir" title="คืนค่าเริ่มต้น">ล้าง</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="resThreadsInput">จำกัดจำนวน Threads (ว่างไว้ = Auto)</label>
+          <input id="resThreadsInput" type="number" min="1" max="256" placeholder="เช่น 4 หรือว่างไว้ใช้ทั้งหมด" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnRefreshResources">↻ รีเฟรช</button>
+        <button id="btnCancelResourceModal">ปิด</button>
+        <button id="btnApplyResources" class="primary">Apply Settings</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const sqlInput = document.getElementById("sqlInput");
     const hlBackdrop = document.getElementById("hlBackdrop");
@@ -869,7 +1304,9 @@
     const schemaFilter = document.getElementById("schemaFilter");
     const connPill = document.getElementById("connPill");
     const threadPill = document.getElementById("threadPill");
+    const ramPill = document.getElementById("ramPill");
     const spatialPill = document.getElementById("spatialPill");
+    const gisEncoding = document.getElementById("gisEncoding");
     const dbLabel = document.getElementById("dbLabel");
     const statusBar = document.getElementById("statusBar");
     const resultTable = document.getElementById("resultTable");
@@ -878,6 +1315,7 @@
     const fontSizeLabel = document.getElementById("fontSizeLabel");
     const chkBom = document.getElementById("chkBom");
     const tabsContainer = document.getElementById("tabsContainer");
+    const customSnippetsMenu = document.getElementById("customSnippetsMenu");
     const csvHelperMenu = document.getElementById("csvHelperMenu");
     const gisHelperMenu = document.getElementById("gisHelperMenu");
     const historyDrawer = document.getElementById("historyDrawer");
@@ -904,8 +1342,47 @@
     const btnOpenSql = document.getElementById("btnOpenSql");
     const btnSaveSql = document.getElementById("btnSaveSql");
     const btnFormat = document.getElementById("btnFormat");
+    const sqlStatusPill = document.getElementById("sqlStatusPill");
+    const sqlStatusText = document.getElementById("sqlStatusText");
+    const btnCustomSnippets = document.getElementById("btnCustomSnippets");
     const btnCsvHelper = document.getElementById("btnCsvHelper");
     const btnGisHelper = document.getElementById("btnGisHelper");
+
+    // Modals DOM
+    const cellModal = document.getElementById("cellModal");
+    const cellModalTitle = document.getElementById("cellModalTitle");
+    const cellModalMeta = document.getElementById("cellModalMeta");
+    const cellInspectorText = document.getElementById("cellInspectorText");
+    const btnPrettyCellJson = document.getElementById("btnPrettyCellJson");
+    const btnCopyCellVal = document.getElementById("btnCopyCellVal");
+    const btnCloseCellModal = document.getElementById("btnCloseCellModal");
+    const btnCancelCellModal = document.getElementById("btnCancelCellModal");
+
+    const snippetModal = document.getElementById("snippetModal");
+    const snippetModalTitle = document.getElementById("snippetModalTitle");
+    const snipTitleInput = document.getElementById("snipTitleInput");
+    const snipCatInput = document.getElementById("snipCatInput");
+    const snipDescInput = document.getElementById("snipDescInput");
+    const snipCodeInput = document.getElementById("snipCodeInput");
+    const snipFileHint = document.getElementById("snipFileHint");
+    const btnCloseSnippetModal = document.getElementById("btnCloseSnippetModal");
+    const btnCancelSnippetModal = document.getElementById("btnCancelSnippetModal");
+    const btnSaveSnippetModal = document.getElementById("btnSaveSnippetModal");
+
+    const resourceModal = document.getElementById("resourceModal");
+    const resStatMem = document.getElementById("resStatMem");
+    const resStatTemp = document.getElementById("resStatTemp");
+    const resStatLimit = document.getElementById("resStatLimit");
+    const resStatThreads = document.getElementById("resStatThreads");
+    const resMemLimitInput = document.getElementById("resMemLimitInput");
+    const resTempDirInput = document.getElementById("resTempDirInput");
+    const resThreadsInput = document.getElementById("resThreadsInput");
+    const btnPickTempDir = document.getElementById("btnPickTempDir");
+    const btnClearTempDir = document.getElementById("btnClearTempDir");
+    const btnRefreshResources = document.getElementById("btnRefreshResources");
+    const btnCloseResourceModal = document.getElementById("btnCloseResourceModal");
+    const btnCancelResourceModal = document.getElementById("btnCancelResourceModal");
+    const btnApplyResources = document.getElementById("btnApplyResources");
     const btnHistory = document.getElementById("btnHistory");
     const btnCloseHistory = document.getElementById("btnCloseHistory");
     const btnClearHistory = document.getElementById("btnClearHistory");
@@ -922,12 +1399,24 @@
     let lastLineCount = 0;
 
     let lastResult = null;
+    let lastRenderedRows = [];
     let sortState = { colIdx: -1, dir: 0 };
+
+    let customSnippets = [];
+    let snippetsFileInfo = { exists: false, path: "snippets.json" };
+    let editingSnippetId = null;
+    let ramPollTimer = null;
 
     const savedBom = localStorage.getItem("duck_ui_csv_bom");
     chkBom.checked = savedBom === null ? true : savedBom === "true";
     chkBom.addEventListener("change", () => {
       localStorage.setItem("duck_ui_csv_bom", String(chkBom.checked));
+    });
+
+    const savedGisEnc = localStorage.getItem("duck_ui_gis_encoding");
+    if (savedGisEnc) gisEncoding.value = savedGisEnc;
+    gisEncoding.addEventListener("change", () => {
+      localStorage.setItem("duck_ui_gis_encoding", gisEncoding.value);
     });
 
     // --- Helper Snippets (CSV & Epidemiology GIS) ---
@@ -1229,7 +1718,24 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     ];
 
     function renderHelperMenus() {
-      csvHelperMenu.innerHTML = CSV_SNIPPETS.map(
+      const customCsv = customSnippets.filter(s => s.category === "csv");
+      const customGis = customSnippets.filter(s => s.category === "gis");
+
+      const customCsvHtml = customCsv.map(s => `
+          <div class="helper-item" data-custom-id="${escapeHtml(s.id)}">
+            <span class="helper-code"><span class="helper-badge csv">CUSTOM</span>${escapeHtml(s.title)}</span>
+            ${s.desc ? `<span class="helper-desc">${escapeHtml(s.desc)}</span>` : ""}
+          </div>`
+      ).join("");
+
+      const customGisHtml = customGis.map(s => `
+          <div class="helper-item" data-custom-id="${escapeHtml(s.id)}">
+            <span class="helper-code gis"><span class="helper-badge gis">CUSTOM</span>${escapeHtml(s.title)}</span>
+            ${s.desc ? `<span class="helper-desc">${escapeHtml(s.desc)}</span>` : ""}
+          </div>`
+      ).join("");
+
+      csvHelperMenu.innerHTML = customCsvHtml + CSV_SNIPPETS.map(
         (s, i) => `
           <div class="helper-item" data-csv-idx="${i}">
             <span class="helper-code">${escapeHtml(s.title)}</span>
@@ -1237,14 +1743,145 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
           </div>`
       ).join("");
 
-      gisHelperMenu.innerHTML = GIS_SNIPPETS.map(
+      gisHelperMenu.innerHTML = customGisHtml + GIS_SNIPPETS.map(
         (s, i) => `
           <div class="helper-item" data-gis-idx="${i}">
             <span class="helper-code gis">${escapeHtml(s.title)}</span>
             <span class="helper-desc">${escapeHtml(s.desc)}</span>
           </div>`
       ).join("");
+
+      const listHtml = customSnippets.length === 0
+        ? `<div class="schema-empty">ยังไม่มี Custom Snippet<br>กด <b>+ สร้างใหม่</b> หรือ <b>+ จาก Editor</b> เพื่อสร้างไฟล์ <code>snippets.json</code> อัตโนมัติ</div>`
+        : customSnippets.map(s => {
+            const badgeCls = s.category === "gis" ? "gis" : (s.category === "csv" ? "csv" : "");
+            const badgeTxt = s.category === "gis" ? "GIS" : (s.category === "csv" ? "CSV" : "SQL");
+            return `
+              <div class="helper-item" data-custom-id="${escapeHtml(s.id)}">
+                <div class="helper-row">
+                  <div class="helper-row-main">
+                    <span class="helper-code ${s.category === "gis" ? "gis" : ""}"><span class="helper-badge ${badgeCls}">${badgeTxt}</span>${escapeHtml(s.title)}</span>
+                    ${s.desc ? `<span class="helper-desc">${escapeHtml(s.desc)}</span>` : ""}
+                  </div>
+                  <div class="helper-row-actions">
+                    <button type="button" data-edit-snip="${escapeHtml(s.id)}" title="แก้ไข Snippet">✎</button>
+                    <button type="button" data-del-snip="${escapeHtml(s.id)}" title="ลบ Snippet">✕</button>
+                  </div>
+                </div>
+              </div>`;
+          }).join("");
+
+      const footText = snippetsFileInfo.exists
+        ? `ไฟล์: ${snippetsFileInfo.path} (${customSnippets.length} รายการ)`
+        : `ยังไม่ได้สร้างไฟล์ (จะสร้าง snippets.json เมื่อเพิ่มรายการแรก)`;
+
+      customSnippetsMenu.innerHTML = `
+        <div class="helper-head">
+          <span>Custom Snippets</span>
+          <button type="button" id="btnNewSnipEmpty">+ สร้างใหม่</button>
+          <button type="button" id="btnNewSnipFromEditor" class="primary">+ จาก Editor</button>
+        </div>
+        ${listHtml}
+        <div class="helper-foot" title="${escapeHtml(snippetsFileInfo.path)}">${escapeHtml(footText)}</div>
+      `;
     }
+
+    async function loadCustomSnippets() {
+      try {
+        const res = await fetch("/api/snippets");
+        if (!res.ok) return;
+        const data = await res.json();
+        snippetsFileInfo = { exists: !!data.exists, path: data.path || "snippets.json" };
+        customSnippets = Array.isArray(data.snippets) ? data.snippets : [];
+        renderHelperMenus();
+      } catch {}
+    }
+
+    async function persistCustomSnippets(nextList, successMsg) {
+      try {
+        const res = await fetch("/api/snippets/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ snippets: nextList }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`บันทึก snippets.json ไม่สำเร็จ: ${data.error}`, "error");
+          return false;
+        }
+        customSnippets = nextList;
+        snippetsFileInfo = { exists: true, path: data.path || snippetsFileInfo.path };
+        renderHelperMenus();
+        setStatus(successMsg || `บันทึก snippets.json แล้ว (${data.path})`, "ok");
+        return true;
+      } catch (err) {
+        setStatus(`บันทึก snippets.json ล้มเหลว: ${err.message}`, "error");
+        return false;
+      }
+    }
+
+    function openSnippetModal(opts = {}) {
+      editingSnippetId = opts.id || null;
+      snippetModalTitle.textContent = editingSnippetId ? "แก้ไข Custom Snippet" : "สร้าง Custom Snippet ใหม่";
+      snipTitleInput.value = opts.title || "";
+      snipCatInput.value = opts.category || "custom";
+      snipDescInput.value = opts.desc || "";
+      snipCodeInput.value = opts.code || "";
+      snipFileHint.textContent = snippetsFileInfo.exists
+        ? `ไฟล์: ${snippetsFileInfo.path}`
+        : `จะสร้างไฟล์ ${snippetsFileInfo.path} อัตโนมัติเมื่อกดบันทึก`;
+      snippetModal.classList.add("open");
+      snipTitleInput.focus();
+    }
+
+    function closeSnippetModal() {
+      snippetModal.classList.remove("open");
+      editingSnippetId = null;
+    }
+
+    btnCloseSnippetModal.addEventListener("click", closeSnippetModal);
+    btnCancelSnippetModal.addEventListener("click", closeSnippetModal);
+    snippetModal.addEventListener("click", (e) => {
+      if (e.target === snippetModal) closeSnippetModal();
+    });
+
+    btnSaveSnippetModal.addEventListener("click", async () => {
+      const title = snipTitleInput.value.trim();
+      const code = snipCodeInput.value.trim();
+      const desc = snipDescInput.value.trim();
+      const category = snipCatInput.value || "custom";
+
+      if (!title) {
+        alert("กรุณาตั้งชื่อแม่แบบ (Title)");
+        snipTitleInput.focus();
+        return;
+      }
+      if (!code) {
+        alert("กรุณากรอกคำสั่ง SQL");
+        snipCodeInput.focus();
+        return;
+      }
+
+      let nextList;
+      if (editingSnippetId) {
+        nextList = customSnippets.map(s =>
+          s.id === editingSnippetId ? { ...s, title, desc, category, code } : s
+        );
+      } else {
+        const id = "snip_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+        nextList = [...customSnippets, { id, title, desc, category, code }];
+      }
+
+      btnSaveSnippetModal.disabled = true;
+      const ok = await persistCustomSnippets(
+        nextList,
+        editingSnippetId
+          ? `แก้ไข Snippet "${title}" และอัปเดต snippets.json แล้ว`
+          : `เพิ่ม Snippet "${title}" ลงใน snippets.json แล้ว`
+      );
+      btnSaveSnippetModal.disabled = false;
+      if (ok) closeSnippetModal();
+    });
 
     // --- Tabs State (Persisted in localStorage) ---
     let tabs = [];
@@ -1275,11 +1912,52 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     function renderTabs() {
       tabsContainer.innerHTML = tabs
         .map(t => `
-          <div class="q-tab ${t.id === activeTabId ? "active" : ""}" data-tab-id="${t.id}" title="${escapeHtml(t.title)}">
-            <span>${escapeHtml(t.title)}</span>
+          <div class="q-tab ${t.id === activeTabId ? "active" : ""}" data-tab-id="${t.id}" title="${escapeHtml(t.title)} (ดับเบิลคลิกเพื่อเปลี่ยนชื่อแท็บ)">
+            <span class="q-tab-title">${escapeHtml(t.title)}</span>
             ${tabs.length > 1 ? `<span class="q-tab-close" data-close-id="${t.id}" title="ปิดแท็บ">✕</span>` : ""}
           </div>`)
         .join("");
+    }
+
+    function startRenameTab(tabEl, tabId) {
+      const tab = tabs.find(t => t.id === tabId);
+      const titleSpan = tabEl.querySelector(".q-tab-title");
+      if (!tab || !titleSpan) return;
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "q-tab-rename";
+      input.value = tab.title;
+      titleSpan.replaceWith(input);
+      input.focus();
+      input.select();
+
+      let done = false;
+      const finish = (commit) => {
+        if (done) return;
+        done = true;
+        if (commit) {
+          const nextTitle = input.value.trim();
+          if (nextTitle) {
+            tab.title = nextTitle;
+            saveTabs();
+          }
+        }
+        renderTabs();
+      };
+
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          finish(true);
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          finish(false);
+        }
+        ev.stopPropagation();
+      });
+      input.addEventListener("blur", () => finish(true));
+      input.addEventListener("click", (ev) => ev.stopPropagation());
     }
 
     function switchTab(id) {
@@ -1293,6 +1971,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       renderTabs();
       syncHighlight();
       updateRunButtonLabel();
+      scheduleSqlValidation(120, true);
     }
 
     function addNewTab(initialSql = "", customTitle = "") {
@@ -1325,6 +2004,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       saveTabs();
       syncHighlight();
       updateRunButtonLabel();
+      scheduleSqlValidation(180);
     }
 
     tabsContainer.addEventListener("click", (e) => {
@@ -1337,6 +2017,14 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       const tabEl = e.target.closest("[data-tab-id]");
       if (tabEl) {
         switchTab(tabEl.dataset.tabId);
+      }
+    });
+
+    tabsContainer.addEventListener("dblclick", (e) => {
+      if (e.target.closest("[data-close-id]") || e.target.closest(".q-tab-rename")) return;
+      const tabEl = e.target.closest("[data-tab-id]");
+      if (tabEl) {
+        startRenameTab(tabEl, tabEl.dataset.tabId);
       }
     });
 
@@ -1580,6 +2268,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         updateSpatialPill(data.loaded, data.install_path);
         const pathInfo = data.install_path ? ` (${data.install_path})` : "";
         setStatus(`${data.message}${pathInfo}`, "ok");
+        scheduleSqlValidation(120, true);
       } catch (err) {
         setStatus(`โหลด Spatial ล้มเหลว: ${err.message}`, "error");
         updateSpatialPill(false, spatialInstallPath);
@@ -2078,35 +2767,107 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     btnOpenSql.addEventListener("click", openSqlFile);
     btnSaveSql.addEventListener("click", saveSqlFile);
 
-    // --- Dropdown Menus (CSV Helper & GIS Helper) ---
+    // --- Dropdown Menus (Custom Snippets, CSV Helper & GIS Helper) ---
+    function closeAllHelperMenus() {
+      customSnippetsMenu.classList.remove("open");
+      csvHelperMenu.classList.remove("open");
+      gisHelperMenu.classList.remove("open");
+    }
+
+    btnCustomSnippets.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !customSnippetsMenu.classList.contains("open");
+      closeAllHelperMenus();
+      if (willOpen) customSnippetsMenu.classList.add("open");
+    });
     btnCsvHelper.addEventListener("click", (e) => {
       e.stopPropagation();
-      gisHelperMenu.classList.remove("open");
-      csvHelperMenu.classList.toggle("open");
+      const willOpen = !csvHelperMenu.classList.contains("open");
+      closeAllHelperMenus();
+      if (willOpen) csvHelperMenu.classList.add("open");
     });
     btnGisHelper.addEventListener("click", (e) => {
       e.stopPropagation();
-      csvHelperMenu.classList.remove("open");
-      gisHelperMenu.classList.toggle("open");
+      const willOpen = !gisHelperMenu.classList.contains("open");
+      closeAllHelperMenus();
+      if (willOpen) gisHelperMenu.classList.add("open");
     });
+
+    customSnippetsMenu.addEventListener("click", async (e) => {
+      if (e.target.closest("#btnNewSnipEmpty")) {
+        closeAllHelperMenus();
+        openSnippetModal({ code: "" });
+        return;
+      }
+      if (e.target.closest("#btnNewSnipFromEditor")) {
+        closeAllHelperMenus();
+        const { sql } = getEffectiveSql();
+        const active = getActiveTab();
+        openSnippetModal({
+          title: active ? active.title.replace(/\.sql$/i, "") : "",
+          code: sql || sqlInput.value,
+        });
+        return;
+      }
+      const editBtn = e.target.closest("[data-edit-snip]");
+      if (editBtn) {
+        e.stopPropagation();
+        const item = customSnippets.find(s => s.id === editBtn.dataset.editSnip);
+        closeAllHelperMenus();
+        if (item) openSnippetModal(item);
+        return;
+      }
+      const delBtn = e.target.closest("[data-del-snip]");
+      if (delBtn) {
+        e.stopPropagation();
+        const item = customSnippets.find(s => s.id === delBtn.dataset.delSnip);
+        if (!item) return;
+        if (!confirm(`ต้องการลบ Custom Snippet "${item.title}" ใช่ไหม?`)) return;
+        const nextList = customSnippets.filter(s => s.id !== item.id);
+        await persistCustomSnippets(nextList, `ลบ Snippet "${item.title}" แล้ว`);
+        return;
+      }
+      const row = e.target.closest("[data-custom-id]");
+      if (row) {
+        const item = customSnippets.find(s => s.id === row.dataset.customId);
+        if (item) insertAtCursor(item.code);
+        closeAllHelperMenus();
+      }
+    });
+
     csvHelperMenu.addEventListener("click", (e) => {
+      const customRow = e.target.closest("[data-custom-id]");
+      if (customRow) {
+        const item = customSnippets.find(s => s.id === customRow.dataset.customId);
+        if (item) insertAtCursor(item.code);
+        closeAllHelperMenus();
+        return;
+      }
       const item = e.target.closest("[data-csv-idx]");
       if (!item) return;
       const snippet = CSV_SNIPPETS[Number(item.dataset.csvIdx)];
       if (snippet) insertAtCursor(snippet.code);
-      csvHelperMenu.classList.remove("open");
+      closeAllHelperMenus();
     });
+
     gisHelperMenu.addEventListener("click", (e) => {
+      const customRow = e.target.closest("[data-custom-id]");
+      if (customRow) {
+        const item = customSnippets.find(s => s.id === customRow.dataset.customId);
+        if (item) insertAtCursor(item.code);
+        closeAllHelperMenus();
+        return;
+      }
       const item = e.target.closest("[data-gis-idx]");
       if (!item) return;
       const snippet = GIS_SNIPPETS[Number(item.dataset.gisIdx)];
       if (snippet) insertAtCursor(snippet.code);
-      gisHelperMenu.classList.remove("open");
+      closeAllHelperMenus();
     });
+
     document.addEventListener("click", (e) => {
       if (!e.target.closest(".editor-tools")) {
-        csvHelperMenu.classList.remove("open");
-        gisHelperMenu.classList.remove("open");
+        closeAllHelperMenus();
       }
     });
 
@@ -2141,6 +2902,106 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       btnRun.textContent = hasSel ? "Run Selection (Ctrl+Enter)" : "Run (Ctrl+Enter)";
     }
 
+    // --- Live SQL Validation (Compile Check) ---
+    let validateTimer = null;
+    let validateAbort = null;
+    let lastValidatedSql = null;
+    let lastValidateInfo = { status: "empty", message: "พร้อมตรวจสอบ SQL" };
+    let serverOffline = false;
+
+    function setSqlStatusPill(status, label, tooltip) {
+      lastValidateInfo = { status, message: tooltip || label };
+      sqlStatusPill.className = `sql-status ${status}`;
+      sqlStatusText.textContent = label;
+      sqlStatusPill.title = tooltip || label;
+    }
+
+    function scheduleSqlValidation(delayMs = 350, force = false) {
+      if (serverOffline) return;
+
+      const { sql } = getEffectiveSql();
+      if (!force && sql === lastValidatedSql) return;
+
+      clearTimeout(validateTimer);
+      if (validateAbort) {
+        validateAbort.abort();
+        validateAbort = null;
+      }
+
+      if (!sql) {
+        lastValidatedSql = "";
+        setSqlStatusPill("empty", "Ready", "พร้อมตรวจสอบ SQL");
+        return;
+      }
+
+      setSqlStatusPill("checking", "Checking...", "กำลังตรวจสอบ SQL...");
+
+      validateTimer = setTimeout(async () => {
+        if (serverOffline) return;
+        const current = getEffectiveSql();
+        if (!current.sql) {
+          lastValidatedSql = "";
+          setSqlStatusPill("empty", "Ready", "พร้อมตรวจสอบ SQL");
+          return;
+        }
+
+        const controller = new AbortController();
+        validateAbort = controller;
+
+        try {
+          const res = await fetch("/api/validate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sql: current.sql }),
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            setSqlStatusPill("error", "Error", "ตรวจสอบ SQL ไม่สำเร็จ");
+            return;
+          }
+          const data = await res.json();
+          if (controller.signal.aborted) return;
+
+          if (data.status === "ok") {
+            lastValidatedSql = current.sql;
+            const prefix = current.isSelection ? "Selection OK" : "SQL OK";
+            setSqlStatusPill("ok", prefix, data.message || "SQL ถูกต้อง พร้อมรัน");
+          } else if (data.status === "error") {
+            lastValidatedSql = current.sql;
+            const prefix = current.isSelection ? "Selection Error" : "SQL Error";
+            setSqlStatusPill(
+              "error",
+              prefix,
+              `${data.message}\n\n(คลิกเพื่อแสดงรายละเอียดในแถบสถานะด้านล่าง)`
+            );
+          } else if (data.status === "busy") {
+            lastValidatedSql = null;
+            setSqlStatusPill("busy", "Busy", data.message || "กำลังรันคำสั่งอื่นอยู่");
+          } else {
+            lastValidatedSql = "";
+            setSqlStatusPill("empty", "Ready", data.message || "พร้อมตรวจสอบ SQL");
+          }
+        } catch (err) {
+          if (err.name !== "AbortError" && !serverOffline) {
+            lastValidatedSql = null;
+            setSqlStatusPill("error", "Offline", `เชื่อมต่อ Backend ไม่ได้: ${err.message}`);
+          }
+        }
+      }, delayMs);
+    }
+
+    sqlStatusPill.addEventListener("click", () => {
+      if (lastValidateInfo.status === "error") {
+        const cleanMsg = lastValidateInfo.message.replace(
+          /\n\n\(คลิกเพื่อแสดงรายละเอียดในแถบสถานะด้านล่าง\)$/,
+          ""
+        );
+        setStatus(`SQL Error: ${cleanMsg}`, "error");
+      } else if (lastValidateInfo.status === "ok") {
+        setStatus(lastValidateInfo.message, "ok");
+      }
+    });
+
     sqlInput.addEventListener("input", () => {
       const active = getActiveTab();
       if (active) active.sql = sqlInput.value;
@@ -2148,14 +3009,15 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       syncHighlight();
       updateAutocomplete(false);
       updateRunButtonLabel();
+      scheduleSqlValidation(350);
     });
     sqlInput.addEventListener("scroll", () => {
       syncScroll();
       hideAutocomplete();
     });
-    sqlInput.addEventListener("keyup", () => { syncScroll(); updateRunButtonLabel(); });
-    sqlInput.addEventListener("mouseup", () => { syncScroll(); updateRunButtonLabel(); });
-    sqlInput.addEventListener("select", updateRunButtonLabel);
+    sqlInput.addEventListener("keyup", () => { syncScroll(); updateRunButtonLabel(); scheduleSqlValidation(250); });
+    sqlInput.addEventListener("mouseup", () => { syncScroll(); updateRunButtonLabel(); scheduleSqlValidation(250); });
+    sqlInput.addEventListener("select", () => { updateRunButtonLabel(); scheduleSqlValidation(250); });
 
     function insertAtCursor(snippet) {
       const start = sqlInput.selectionStart;
@@ -2308,6 +3170,11 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     sqlInput.addEventListener("blur", () => setTimeout(hideAutocomplete, 120));
 
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (cellModal.classList.contains("open")) { closeCellModal(); return; }
+        if (snippetModal.classList.contains("open")) { closeSnippetModal(); return; }
+        if (resourceModal.classList.contains("open")) { closeResourceModal(); return; }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         if (!btnSaveSql.disabled) saveSqlFile();
@@ -2397,6 +3264,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         updateSpatialPill(data.spatial_loaded, data.spatial_path);
         currentSchema = data.objects || [];
         renderSchema();
+        scheduleSqlValidation(120, true);
       } catch {}
     }
 
@@ -2436,6 +3304,8 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
                 <span class="obj-badge ${obj.kind}">${obj.kind}</span>
                 <span class="obj-name" data-insert="${escapeHtml(obj.name)}" title="คลิกเพื่อแทรกชื่อ ${escapeHtml(obj.name)}">${escapeHtml(obj.name)}</span>
                 <button class="obj-icon-btn" data-preview="${escapeHtml(obj.name)}" title="Preview 100 แถว">▶</button>
+                ${obj.kind === "VIEW" ? `<button class="obj-icon-btn obj-sql-btn" data-view-sql="${escapeHtml(obj.name)}" title="ดูและแก้ไขสูตร SQL ของ View ในแท็บใหม่">SQL</button>` : ""}
+                ${obj.kind === "VIEW" ? `<button class="obj-icon-btn obj-mat-btn" data-materialize="${escapeHtml(obj.name)}" title="แปลง VIEW เป็น TABLE ถาวร (เก็บข้อมูลจริงในฐานข้อมูล)">TBL</button>` : ""}
                 <button class="obj-icon-btn obj-expand-btn" data-expand="${escapeHtml(obj.name)}" title="แตก SELECT ทุกคอลัมน์ลง Editor">≡</button>
                 <button class="obj-icon-btn obj-stats-btn" data-stats="${escapeHtml(obj.name)}" title="SUMMARIZE ดูสถิติทุกคอลัมน์ (ไม่ทับโค้ด SQL)">Σ</button>
                 <button class="obj-icon-btn obj-drop-btn" data-drop-name="${escapeHtml(obj.name)}" data-drop-kind="${obj.kind}" title="ลบ ${obj.kind} นี้">✕</button>
@@ -2459,6 +3329,74 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         const qCol = `"${col.replaceAll('"', '""')}"`;
         const topSql = `SELECT ${qCol}, COUNT(*) AS "count", ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 2) AS "pct"\nFROM ${qTbl}\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 50;`;
         await executeSqlDirect(topSql, `Top 50 "${col}"`, false);
+        return;
+      }
+
+      const viewSqlBtn = e.target.closest("[data-view-sql]");
+      if (viewSqlBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const name = viewSqlBtn.dataset.viewSql;
+        try {
+          const res = await fetch("/api/view-sql", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            setStatus(`ดึงสูตร SQL ของ View ไม่สำเร็จ: ${data.error}`, "error");
+            return;
+          }
+          addNewTab(data.sql, `${data.name}.sql`);
+          setStatus(`เปิดสูตร SQL ของ View "${data.name}" ในแท็บใหม่แล้ว`, "ok");
+        } catch (err) {
+          setStatus(`ดึงสูตร SQL ของ View ล้มเหลว: ${err.message}`, "error");
+        }
+        return;
+      }
+
+      const matBtn = e.target.closest("[data-materialize]");
+      if (matBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const sourceName = matBtn.dataset.materialize;
+        const targetInput = prompt(
+          `แปลง VIEW "${sourceName}" เป็น TABLE ถาวร\n\n• กด OK ด้วยชื่อเดิม เพื่อแทนที่ VIEW นี้ด้วย TABLE ทันที\n• หรือตั้งชื่อใหม่ เพื่อสร้าง TABLE แยกโดยเก็บ VIEW เดิมไว้:`,
+          sourceName
+        );
+        if (targetInput === null) return;
+        const targetName = targetInput.trim() || sourceName;
+        const dropView = targetName.toLowerCase() === sourceName.toLowerCase();
+
+        setBusy(true);
+        setStatus(`กำลังแปลง VIEW "${sourceName}" เป็น TABLE "${targetName}"...`);
+        try {
+          const res = await fetch("/api/materialize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: sourceName,
+              target_name: targetName,
+              drop_view: dropView,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            setStatus(`แปลงเป็น TABLE ไม่สำเร็จ: ${data.error}`, "error");
+            return;
+          }
+          setStatus(
+            `แปลงเป็น TABLE "${data.table_name}" สำเร็จ (${Number(data.row_count).toLocaleString()} แถว • ${data.elapsed_ms} ms)`,
+            "ok"
+          );
+          await loadSchema();
+          refreshResources();
+        } catch (err) {
+          setStatus(`แปลงเป็น TABLE ล้มเหลว: ${err.message}`, "error");
+        } finally {
+          setBusy(false);
+        }
         return;
       }
 
@@ -2582,12 +3520,14 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
 
     function renderTable() {
       if (!lastResult || !lastResult.columns.length) {
+        lastRenderedRows = [];
         resultTable.innerHTML = "";
         btnCopyTsv.disabled = true;
         return;
       }
 
       const displayRows = getFilteredSortedRows();
+      lastRenderedRows = displayRows;
       btnCopyTsv.disabled = displayRows.length === 0;
 
       const thead = "<thead><tr>" +
@@ -2601,12 +3541,12 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         "</tr></thead>";
 
       const tbody = "<tbody>" +
-        displayRows.map(row =>
+        displayRows.map((row, rIdx) =>
           "<tr>" +
-          row.map(cell =>
+          row.map((cell, cIdx) =>
             cell === null
-              ? `<td class="null-val">NULL</td>`
-              : `<td title="${escapeHtml(cell)}">${escapeHtml(cell)}</td>`
+              ? `<td class="null-val" data-r="${rIdx}" data-c="${cIdx}" title="ดับเบิลคลิกเพื่อดูข้อมูลเต็ม">NULL</td>`
+              : `<td data-r="${rIdx}" data-c="${cIdx}" title="${escapeHtml(cell.length > 240 ? cell.slice(0, 240) + "..." : cell)} (ดับเบิลคลิกเพื่อดูข้อความเต็ม)">${escapeHtml(cell)}</td>`
           ).join("") +
           "</tr>"
         ).join("") +
@@ -2614,6 +3554,78 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
 
       resultTable.innerHTML = thead + tbody;
     }
+
+    // --- Cell Inspector Modal ---
+    let rawCellInspectorValue = "";
+    let cellPrettyMode = false;
+
+    function openCellModal(rowIdx, colIdx) {
+      if (!lastResult || !lastRenderedRows[rowIdx]) return;
+      const colName = lastResult.columns[colIdx] || `col_${colIdx}`;
+      const rawVal = lastRenderedRows[rowIdx][colIdx];
+      rawCellInspectorValue = rawVal === null ? "NULL" : String(rawVal);
+      cellPrettyMode = false;
+
+      cellModalTitle.textContent = `${colName} (แถวที่ ${rowIdx + 1})`;
+      cellModalMeta.textContent = rawVal === null
+        ? "NULL"
+        : `${rawCellInspectorValue.length.toLocaleString()} ตัวอักษร`;
+      cellInspectorText.value = rawCellInspectorValue;
+
+      let looksJson = false;
+      const trimmed = rawCellInspectorValue.trim();
+      if (rawVal !== null && ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]")))) {
+        try {
+          JSON.parse(trimmed);
+          looksJson = true;
+        } catch {}
+      }
+      btnPrettyCellJson.style.display = looksJson ? "inline-block" : "none";
+      btnPrettyCellJson.textContent = "Pretty JSON";
+      cellModal.classList.add("open");
+    }
+
+    function closeCellModal() {
+      cellModal.classList.remove("open");
+    }
+
+    resultTable.addEventListener("dblclick", (e) => {
+      const td = e.target.closest("td[data-r][data-c]");
+      if (!td) return;
+      openCellModal(Number(td.dataset.r), Number(td.dataset.c));
+    });
+
+    btnPrettyCellJson.addEventListener("click", () => {
+      if (!cellPrettyMode) {
+        try {
+          const parsed = JSON.parse(rawCellInspectorValue);
+          cellInspectorText.value = JSON.stringify(parsed, null, 2);
+          cellPrettyMode = true;
+          btnPrettyCellJson.textContent = "Raw Text";
+        } catch {}
+      } else {
+        cellInspectorText.value = rawCellInspectorValue;
+        cellPrettyMode = false;
+        btnPrettyCellJson.textContent = "Pretty JSON";
+      }
+    });
+
+    btnCopyCellVal.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(cellInspectorText.value);
+        const orig = btnCopyCellVal.textContent;
+        btnCopyCellVal.textContent = "Copied!";
+        setTimeout(() => { btnCopyCellVal.textContent = orig; }, 1200);
+      } catch (err) {
+        setStatus(`คัดลอกไม่สำเร็จ: ${err.message}`, "error");
+      }
+    });
+
+    btnCloseCellModal.addEventListener("click", closeCellModal);
+    btnCancelCellModal.addEventListener("click", closeCellModal);
+    cellModal.addEventListener("click", (e) => {
+      if (e.target === cellModal) closeCellModal();
+    });
 
     resultTable.addEventListener("click", (e) => {
       const th = e.target.closest("th[data-col]");
@@ -2657,11 +3669,134 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       btnStop.disabled = !busy;
     }
 
+    // --- RAM Monitor & Spill-to-Disk Settings ---
+    function formatBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+      return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    }
+
+    async function refreshResources(populateInputs = false) {
+      if (serverOffline) return;
+      try {
+        const res = await fetch("/api/resources");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.busy) return;
+
+        const memStr = formatBytes(data.memory_used_bytes);
+        const tempStr = formatBytes(data.temp_used_bytes);
+        const limitStr = data.memory_limit || "auto";
+
+        const spillSuffix = data.temp_used_bytes > 0 ? ` + Spill ${tempStr}` : "";
+        ramPill.textContent = `RAM: ${memStr} / ${limitStr}${spillSuffix}`;
+        ramPill.className = data.temp_used_bytes > 0 ? "pill-btn ram-pill warn" : "pill-btn ram-pill";
+        ramPill.title = `RAM: ${memStr} / ${limitStr} • Spill-to-Disk: ${tempStr}${data.temp_directory ? ` (${data.temp_directory})` : ""} — คลิกเพื่อตั้งค่า`;
+
+        if (data.threads) {
+          threadPill.textContent = `${data.threads} threads`;
+        }
+
+        resStatMem.textContent = memStr;
+        resStatTemp.textContent = tempStr;
+        resStatLimit.textContent = limitStr;
+        resStatThreads.textContent = data.threads || "auto";
+
+        if (populateInputs) {
+          resMemLimitInput.value = data.memory_limit || "";
+          resTempDirInput.value = data.temp_directory || "";
+          resThreadsInput.value = data.threads || "";
+        }
+      } catch {}
+    }
+
+    function openResourceModal() {
+      resourceModal.classList.add("open");
+      refreshResources(true);
+    }
+
+    function closeResourceModal() {
+      resourceModal.classList.remove("open");
+    }
+
+    ramPill.addEventListener("click", openResourceModal);
+    btnCloseResourceModal.addEventListener("click", closeResourceModal);
+    btnCancelResourceModal.addEventListener("click", closeResourceModal);
+    resourceModal.addEventListener("click", (e) => {
+      if (e.target === resourceModal) closeResourceModal();
+    });
+    btnRefreshResources.addEventListener("click", () => refreshResources(false));
+
+    resourceModal.addEventListener("click", (e) => {
+      const preset = e.target.closest("[data-mem-preset]");
+      if (preset) {
+        resMemLimitInput.value = preset.dataset.memPreset;
+      }
+    });
+
+    btnPickTempDir.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/resources/pick-temp-dir", { method: "POST" });
+        const data = await res.json();
+        if (!data.cancelled && data.path) {
+          resTempDirInput.value = data.path;
+        }
+      } catch (err) {
+        setStatus(`เลือกโฟลเดอร์ไม่สำเร็จ: ${err.message}`, "error");
+      }
+    });
+
+    btnClearTempDir.addEventListener("click", () => {
+      resTempDirInput.value = "";
+    });
+
+    btnApplyResources.addEventListener("click", async () => {
+      const memVal = resMemLimitInput.value.trim();
+      const tempVal = resTempDirInput.value.trim();
+      const threadsRaw = resThreadsInput.value.trim();
+      const threadsVal = threadsRaw ? Number(threadsRaw) : null;
+
+      btnApplyResources.disabled = true;
+      try {
+        const res = await fetch("/api/resources/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            memory_limit: memVal || null,
+            temp_directory: tempVal || null,
+            threads: Number.isFinite(threadsVal) && threadsVal > 0 ? threadsVal : null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`ตั้งค่า Resource ไม่สำเร็จ: ${data.error}`, "error");
+          return;
+        }
+        await refreshResources(true);
+        setStatus(
+          `อัปเดต Resource แล้ว • Memory Limit: ${data.memory_limit}${data.temp_directory ? ` • Spill Dir: ${data.temp_directory}` : ""} • Threads: ${data.threads}`,
+          "ok"
+        );
+        closeResourceModal();
+      } catch (err) {
+        setStatus(`ตั้งค่า Resource ล้มเหลว: ${err.message}`, "error");
+      } finally {
+        btnApplyResources.disabled = false;
+      }
+    });
+
     function disableAllControls() {
+      serverOffline = true;
+      clearTimeout(validateTimer);
+      clearInterval(ramPollTimer);
+      if (validateAbort) validateAbort.abort();
+      setSqlStatusPill("empty", "Offline", "โปรแกรมปิดทำงานแล้ว");
       [
         btnRun, btnStop, btnPick, btnAddView, btnAddExcel, btnAddGis, btnAddFolder, btnClearAll,
         btnRefreshSchema, btnOpenDb, btnSaveDb, btnResetMem, btnOpenSql, btnSaveSql,
-        btnExportFull, btnExit, spatialPill
+        btnExportFull, btnExit, spatialPill, sqlStatusPill, ramPill, gisEncoding, btnCustomSnippets
       ].forEach(b => { b.disabled = true; });
     }
 
@@ -2701,6 +3836,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
           pushHistory(sql, data.row_count, data.elapsed_ms);
         }
         loadSchema();
+        refreshResources();
       } catch (err) {
         setStatus(`เชื่อมต่อ Backend ไม่ได้: ${err.message}`, "error");
       } finally {
@@ -2762,7 +3898,11 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
 
     btnAddView.addEventListener("click", async () => {
       setStatus("กำลังเลือกไฟล์และโหลดเข้า DuckDB...");
-      const res = await fetch("/api/create-views", { method: "POST" });
+      const res = await fetch("/api/create-views", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ encoding: gisEncoding.value }),
+      });
       const data = await res.json();
       if (!res.ok) {
         setStatus(`โหลดไฟล์ไม่สำเร็จ: ${data.error}`, "error");
@@ -2800,7 +3940,11 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
 
     btnAddGis.addEventListener("click", async () => {
       setStatus("กำลังเลือกและโหลดไฟล์ GIS (.shp / .geojson / .gpkg / .kml)...");
-      const res = await fetch("/api/import-gis", { method: "POST" });
+      const res = await fetch("/api/import-gis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ encoding: gisEncoding.value }),
+      });
       const data = await res.json();
       if (!res.ok) {
         setStatus(`โหลดไฟล์ GIS ไม่สำเร็จ: ${data.error}`, "error");
@@ -2937,6 +4081,9 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     loadHistory();
     connectLifecycleSocket();
     loadSchema();
+    loadCustomSnippets();
+    refreshResources();
+    ramPollTimer = setInterval(() => refreshResources(false), 5000);
   </script>
 </body>
 </html>

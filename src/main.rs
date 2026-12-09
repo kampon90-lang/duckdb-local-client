@@ -2,6 +2,7 @@
 
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{
         State,
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -16,12 +17,13 @@ use duckdb::{
     types::{Value, ValueRef},
 };
 use rust_embed::RustEmbed;
+use rust_xlsxwriter::{Format, Workbook};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
     fs::File,
-    io::{BufReader, BufWriter, Write},
-    path::Path,
+    io::{BufReader, BufWriter, Read, Write},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -36,11 +38,19 @@ const PREFERRED_PORT: u16 = 42130;
 #[folder = "web/"]
 struct Assets;
 
+#[derive(Clone, Default)]
+struct ResourceConfig {
+    memory_limit: Option<String>,
+    temp_directory: Option<String>,
+    threads: Option<u32>,
+}
+
 #[derive(Clone)]
 struct AppState {
     conn: Arc<Mutex<Connection>>,
     interrupt: Arc<Mutex<Arc<InterruptHandle>>>,
     db_path: Arc<Mutex<Option<String>>>,
+    resource_cfg: Arc<Mutex<ResourceConfig>>,
     shutdown_tx: watch::Sender<bool>,
     active_clients: Arc<AtomicUsize>,
 }
@@ -50,6 +60,17 @@ struct QueryRequest {
     sql: String,
     #[serde(default = "default_max_rows")]
     max_rows: usize,
+}
+
+#[derive(Deserialize)]
+struct ValidateRequest {
+    sql: String,
+}
+
+#[derive(Serialize)]
+struct ValidateResponse {
+    status: &'static str,
+    message: String,
 }
 
 fn default_max_rows() -> usize {
@@ -173,10 +194,103 @@ struct SaveSqlResponse {
     filename: Option<String>,
 }
 
+#[derive(Deserialize, Default)]
+struct GisImportRequest {
+    #[serde(default)]
+    encoding: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ViewSqlRequest {
+    name: String,
+}
+
+#[derive(Serialize)]
+struct ViewSqlResponse {
+    name: String,
+    sql: String,
+}
+
+#[derive(Deserialize)]
+struct MaterializeRequest {
+    name: String,
+    #[serde(default)]
+    target_name: Option<String>,
+    #[serde(default)]
+    drop_view: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct MaterializeResponse {
+    table_name: String,
+    row_count: i64,
+    elapsed_ms: u128,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct CustomSnippet {
+    id: String,
+    title: String,
+    #[serde(default)]
+    desc: String,
+    #[serde(default = "default_snippet_category")]
+    category: String,
+    code: String,
+}
+
+fn default_snippet_category() -> String {
+    "custom".to_string()
+}
+
+#[derive(Serialize)]
+struct SnippetsResponse {
+    exists: bool,
+    path: String,
+    snippets: Vec<CustomSnippet>,
+}
+
+#[derive(Deserialize)]
+struct SaveSnippetsRequest {
+    snippets: Vec<CustomSnippet>,
+}
+
+#[derive(Serialize)]
+struct SaveSnippetsResponse {
+    path: String,
+    count: usize,
+}
+
+#[derive(Serialize)]
+struct ResourceStatusResponse {
+    busy: bool,
+    memory_used_bytes: i64,
+    temp_used_bytes: i64,
+    memory_limit: String,
+    temp_directory: String,
+    threads: String,
+}
+
+#[derive(Deserialize)]
+struct ResourceConfigRequest {
+    #[serde(default)]
+    memory_limit: Option<String>,
+    #[serde(default)]
+    temp_directory: Option<String>,
+    #[serde(default)]
+    threads: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct PickDirResponse {
+    cancelled: bool,
+    path: Option<String>,
+}
+
 #[tokio::main]
 async fn main() {
+    let resource_cfg = Arc::new(Mutex::new(ResourceConfig::default()));
     let conn = Connection::open_in_memory().expect("ไม่สามารถเปิด DuckDB In-memory ได้");
-    init_connection(&conn);
+    init_connection(&conn, &resource_cfg);
     let interrupt = conn.interrupt_handle();
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
@@ -184,6 +298,7 @@ async fn main() {
         conn: Arc::new(Mutex::new(conn)),
         interrupt: Arc::new(Mutex::new(interrupt)),
         db_path: Arc::new(Mutex::new(None)),
+        resource_cfg,
         shutdown_tx,
         active_clients: Arc::new(AtomicUsize::new(0)),
     };
@@ -191,8 +306,11 @@ async fn main() {
     let app = Router::new()
         .route("/api/ws", get(ws_handler))
         .route("/api/query", post(run_query))
+        .route("/api/validate", post(validate_sql))
         .route("/api/export", post(export_query))
         .route("/api/schema", get(get_schema))
+        .route("/api/view-sql", post(get_view_sql))
+        .route("/api/materialize", post(materialize_view))
         .route("/api/spatial/load", post(load_spatial_endpoint))
         .route("/api/cancel", post(cancel_query))
         .route("/api/pick-files", post(pick_files))
@@ -207,6 +325,11 @@ async fn main() {
         .route("/api/db/memory", post(reset_memory_db))
         .route("/api/sql/open", post(open_sql_file))
         .route("/api/sql/save", post(save_sql_file))
+        .route("/api/snippets", get(get_snippets))
+        .route("/api/snippets/save", post(save_snippets))
+        .route("/api/resources", get(get_resources))
+        .route("/api/resources/config", post(update_resources_config))
+        .route("/api/resources/pick-temp-dir", post(pick_temp_dir))
         .route("/api/shutdown", post(shutdown_server))
         .fallback(static_handler)
         .with_state(state);
@@ -327,9 +450,61 @@ fn ensure_spatial_loaded(conn: &Connection) -> Result<String, String> {
     Ok("ติดตั้งและโหลด Spatial Extension สำเร็จ".into())
 }
 
-fn init_connection(conn: &Connection) {
+fn apply_resource_config(conn: &Connection, cfg: &ResourceConfig) -> Result<(), String> {
+    match cfg
+        .memory_limit
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        Some(limit) => {
+            let escaped = limit.replace('\'', "''");
+            conn.execute_batch(&format!("SET memory_limit = '{escaped}';"))
+                .map_err(|e| format!("ตั้งค่า memory_limit ไม่สำเร็จ: {e}"))?;
+        }
+        None => {
+            let _ = conn.execute_batch("RESET memory_limit;");
+        }
+    }
+
+    match cfg
+        .temp_directory
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        Some(dir) => {
+            let escaped = dir.replace('\'', "''");
+            conn.execute_batch(&format!("SET temp_directory = '{escaped}';"))
+                .map_err(|e| format!("ตั้งค่า temp_directory ไม่สำเร็จ: {e}"))?;
+        }
+        None => {
+            let _ = conn.execute_batch("RESET temp_directory;");
+        }
+    }
+
+    match cfg.threads {
+        Some(t) if (1..=256).contains(&t) => {
+            conn.execute_batch(&format!("SET threads = {t};"))
+                .map_err(|e| format!("ตั้งค่า threads ไม่สำเร็จ: {e}"))?;
+        }
+        Some(_) => {
+            return Err("จำนวน threads ต้องอยู่ระหว่าง 1 ถึง 256".into());
+        }
+        None => {
+            let _ = conn.execute_batch("RESET threads;");
+        }
+    }
+
+    Ok(())
+}
+
+fn init_connection(conn: &Connection, resource_cfg: &Mutex<ResourceConfig>) {
     // โหลดอัตโนมัติเฉพาะจากไฟล์พกพาหรือแคชในเครื่อง (ไม่ต่อเน็ตตอนเปิดโปรแกรม)
     let _ = try_load_spatial_offline(conn);
+    if let Ok(cfg) = resource_cfg.lock() {
+        let _ = apply_resource_config(conn, &cfg);
+    }
 }
 
 async fn load_spatial_endpoint(State(state): State<AppState>) -> impl IntoResponse {
@@ -637,6 +812,63 @@ fn has_executable_sql(s: &str) -> bool {
     false
 }
 
+async fn validate_sql(
+    State(state): State<AppState>,
+    Json(req): Json<ValidateRequest>,
+) -> Json<ValidateResponse> {
+    let stmts = split_sql_statements(&req.sql);
+    if stmts.is_empty() {
+        return Json(ValidateResponse {
+            status: "empty",
+            message: "พร้อมตรวจสอบ SQL".into(),
+        });
+    }
+
+    let conn_arc = state.conn.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let conn = match conn_arc.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                return ValidateResponse {
+                    status: "busy",
+                    message: "กำลังรันคำสั่งอื่นอยู่".into(),
+                };
+            }
+        };
+
+        let total = stmts.len();
+        for (idx, stmt_sql) in stmts.iter().enumerate() {
+            if let Err(e) = conn.prepare(stmt_sql) {
+                let msg = if total > 1 {
+                    format!("คำสั่งที่ {}: {e}", idx + 1)
+                } else {
+                    e.to_string()
+                };
+                return ValidateResponse {
+                    status: "error",
+                    message: msg,
+                };
+            }
+        }
+
+        ValidateResponse {
+            status: "ok",
+            message: if total > 1 {
+                format!("SQL ถูกต้อง ({total} คำสั่ง) พร้อมรัน")
+            } else {
+                "SQL ถูกต้อง พร้อมรัน".into()
+            },
+        }
+    })
+    .await
+    .unwrap_or_else(|e| ValidateResponse {
+        status: "error",
+        message: format!("Validation worker error: {e}"),
+    });
+
+    Json(res)
+}
+
 async fn run_query(
     State(state): State<AppState>,
     Json(req): Json<QueryRequest>,
@@ -796,7 +1028,10 @@ async fn export_query(
         let lower = path_for_exec.to_lowercase();
         let escaped_path = path_for_exec.replace('\'', "''");
 
-        let format_label = if lower.ends_with(".parquet") {
+        let format_label = if lower.ends_with(".xlsx") {
+            let written_rows = export_to_xlsx(&conn, target_sql, &path_for_exec)?;
+            format!("Excel (.xlsx • {written_rows} แถว)")
+        } else if lower.ends_with(".parquet") {
             let copy_sql = format!(
                 "COPY ({target_sql}) TO '{escaped_path}' (FORMAT PARQUET, COMPRESSION ZSTD);"
             );
@@ -889,6 +1124,200 @@ fn prepend_utf8_bom_streaming(src_path: &str, dst_path: &str) -> Result<(), Stri
     })();
     let _ = std::fs::remove_file(src_path);
     res.map_err(|e| format!("ไม่สามารถเขียนไฟล์ UTF-8 BOM ได้: {e}"))
+}
+
+fn truncate_excel_cell(s: &str) -> String {
+    const MAX_CHARS: usize = 32_767;
+    if s.chars().count() <= MAX_CHARS {
+        return s.to_string();
+    }
+    let suffix = "...[truncated]";
+    let keep = MAX_CHARS - suffix.len();
+    let mut out: String = s.chars().take(keep).collect();
+    out.push_str(suffix);
+    out
+}
+
+fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result<usize, String> {
+    const MAX_EXCEL_DATA_ROWS: usize = 1_048_575;
+    const MAX_EXCEL_COLS: usize = 16_384;
+    const MAX_SAFE_INT_F64: i64 = 9_007_199_254_740_991; // 2^53 - 1
+
+    let mut stmt = conn.prepare(target_sql).map_err(|e| e.to_string())?;
+    let mut rows_iter = stmt.query([]).map_err(|e| e.to_string())?;
+
+    let col_count = rows_iter.as_ref().map(|s| s.column_count()).unwrap_or(0);
+    if col_count == 0 {
+        return Err("ไม่มีคอลัมน์สำหรับส่งออกเป็น Excel (.xlsx)".into());
+    }
+    if col_count > MAX_EXCEL_COLS {
+        return Err(format!(
+            "จำนวนคอลัมน์ ({col_count}) เกินขีดจำกัดของ Excel ({MAX_EXCEL_COLS} คอลัมน์)"
+        ));
+    }
+
+    let columns: Vec<String> = (0..col_count)
+        .map(|i| {
+            rows_iter
+                .as_ref()
+                .and_then(|s| s.column_name(i).ok())
+                .map(|name| name.to_string())
+                .unwrap_or_else(|| format!("col_{i}"))
+        })
+        .collect();
+
+    let mut workbook = Workbook::new();
+    let worksheet = workbook.add_worksheet();
+    let header_fmt = Format::new().set_bold();
+
+    for (c, col_name) in columns.iter().enumerate() {
+        worksheet
+            .write_string_with_format(0, c as u16, col_name.as_str(), &header_fmt)
+            .map_err(|e| format!("เขียนหัวตาราง Excel ไม่สำเร็จ: {e}"))?;
+    }
+    let _ = worksheet.set_freeze_panes(1, 0);
+
+    let mut data_row_count: usize = 0;
+    while let Some(row) = rows_iter.next().map_err(|e| e.to_string())? {
+        if data_row_count >= MAX_EXCEL_DATA_ROWS {
+            return Err(format!(
+                "ข้อมูลมีมากกว่า {MAX_EXCEL_DATA_ROWS} แถว ซึ่งเกินขีดจำกัดของไฟล์ Excel (.xlsx) กรุณา Export เป็น .csv หรือ .parquet แทน"
+            ));
+        }
+        let excel_row = (data_row_count + 1) as u32;
+
+        for c in 0..col_count {
+            let col_idx = c as u16;
+            match row.get_ref(c) {
+                Ok(ValueRef::Null) => {}
+                Ok(ValueRef::Boolean(v)) => {
+                    worksheet
+                        .write_boolean(excel_row, col_idx, v)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::TinyInt(v)) => {
+                    worksheet
+                        .write_number(excel_row, col_idx, v as f64)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::SmallInt(v)) => {
+                    worksheet
+                        .write_number(excel_row, col_idx, v as f64)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::Int(v)) => {
+                    worksheet
+                        .write_number(excel_row, col_idx, v as f64)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::BigInt(v)) => {
+                    if (-MAX_SAFE_INT_F64..=MAX_SAFE_INT_F64).contains(&v) {
+                        worksheet
+                            .write_number(excel_row, col_idx, v as f64)
+                            .map_err(|e| e.to_string())?;
+                    } else {
+                        worksheet
+                            .write_string(excel_row, col_idx, v.to_string())
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                Ok(ValueRef::UTinyInt(v)) => {
+                    worksheet
+                        .write_number(excel_row, col_idx, v as f64)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::USmallInt(v)) => {
+                    worksheet
+                        .write_number(excel_row, col_idx, v as f64)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::UInt(v)) => {
+                    worksheet
+                        .write_number(excel_row, col_idx, v as f64)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::UBigInt(v)) => {
+                    if v <= MAX_SAFE_INT_F64 as u64 {
+                        worksheet
+                            .write_number(excel_row, col_idx, v as f64)
+                            .map_err(|e| e.to_string())?;
+                    } else {
+                        worksheet
+                            .write_string(excel_row, col_idx, v.to_string())
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                Ok(ValueRef::Float(v)) => {
+                    if v.is_finite() {
+                        worksheet
+                            .write_number(excel_row, col_idx, v as f64)
+                            .map_err(|e| e.to_string())?;
+                    } else {
+                        worksheet
+                            .write_string(excel_row, col_idx, v.to_string())
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                Ok(ValueRef::Double(v)) => {
+                    if v.is_finite() {
+                        worksheet
+                            .write_number(excel_row, col_idx, v)
+                            .map_err(|e| e.to_string())?;
+                    } else {
+                        worksheet
+                            .write_string(excel_row, col_idx, v.to_string())
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                Ok(ValueRef::Decimal(v)) => {
+                    let s = v.to_string();
+                    if s.len() <= 15 {
+                        if let Ok(n) = s.parse::<f64>() {
+                            if n.is_finite() {
+                                worksheet
+                                    .write_number(excel_row, col_idx, n)
+                                    .map_err(|e| e.to_string())?;
+                                continue;
+                            }
+                        }
+                    }
+                    worksheet
+                        .write_string(excel_row, col_idx, s)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(ValueRef::Text(bytes)) => {
+                    let s = String::from_utf8_lossy(bytes);
+                    let safe = truncate_excel_cell(&s);
+                    worksheet
+                        .write_string(excel_row, col_idx, safe)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(other) => {
+                    let safe = truncate_excel_cell(&format_value_ref(other));
+                    worksheet
+                        .write_string(excel_row, col_idx, safe)
+                        .map_err(|e| e.to_string())?;
+                }
+                Err(_) => {
+                    let fallback = row
+                        .get::<_, String>(c)
+                        .unwrap_or_else(|_| "<GEOMETRY: ใช้ ST_AsWKT(col)>".to_string());
+                    let safe = truncate_excel_cell(&fallback);
+                    worksheet
+                        .write_string(excel_row, col_idx, safe)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+
+        data_row_count += 1;
+    }
+
+    workbook
+        .save(path)
+        .map_err(|e| format!("บันทึกไฟล์ Excel (.xlsx) ไม่สำเร็จ: {e}"))?;
+
+    Ok(data_row_count)
 }
 
 fn format_value_ref(val: ValueRef<'_>) -> String {
@@ -1000,7 +1429,160 @@ fn build_preview_sql_for_object(conn: &Connection, name: &str) -> String {
     }
 }
 
-async fn create_views_from_files(State(state): State<AppState>) -> impl IntoResponse {
+fn supports_gdal_encoding_option(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    lower.ends_with(".shp") || lower.ends_with(".dbf") || lower.ends_with(".tab")
+}
+
+fn find_sibling_case_insensitive(path: &Path, ext_lower: &str) -> Option<PathBuf> {
+    let exact = path.with_extension(ext_lower);
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let upper = path.with_extension(ext_lower.to_uppercase());
+    if upper.is_file() {
+        return Some(upper);
+    }
+    None
+}
+
+fn dbf_looks_like_thai_874(dbf_path: &Path) -> bool {
+    let Ok(mut f) = File::open(dbf_path) else {
+        return false;
+    };
+    let mut buf = vec![0u8; 65_536];
+    let Ok(n) = f.read(&mut buf) else {
+        return false;
+    };
+    if n < 32 {
+        return false;
+    }
+    let slice = &buf[..n];
+
+    // DBF header byte 29 = Language Driver ID (0x7C = Windows Thai CP874)
+    if slice[29] == 0x7C {
+        return true;
+    }
+
+    // ตรวจไบต์หลังส่วน header (ถ้ามี non-ASCII ที่ไม่ใช่ UTF-8 และอยู่ในช่วง TIS-620/CP874)
+    let header_len = u16::from_le_bytes([slice[8], slice[9]]) as usize;
+    let body = if header_len < n { &slice[header_len..] } else { &slice[32..] };
+
+    let mut non_ascii = 0usize;
+    let mut thai_range = 0usize;
+    let mut invalid_utf8 = false;
+
+    let mut i = 0usize;
+    while i < body.len() {
+        let b = body[i];
+        if b < 0x80 {
+            i += 1;
+            continue;
+        }
+
+        let seq_len = if (b & 0xE0) == 0xC0 {
+            2
+        } else if (b & 0xF0) == 0xE0 {
+            3
+        } else if (b & 0xF8) == 0xF0 {
+            4
+        } else {
+            0
+        };
+
+        if seq_len > 0 && i + seq_len > body.len() {
+            // ข้ามกรณีตัดไบต์ท้ายบัฟเฟอร์กลางตัวอักษร UTF-8
+            break;
+        }
+
+        if seq_len > 0 && std::str::from_utf8(&body[i..i + seq_len]).is_ok() {
+            i += seq_len;
+            continue;
+        }
+
+        invalid_utf8 = true;
+        non_ascii += 1;
+        if (0xA1..=0xDA).contains(&b) || (0xDF..=0xFB).contains(&b) {
+            thai_range += 1;
+        }
+        i += 1;
+    }
+
+    invalid_utf8 && non_ascii >= 4 && thai_range * 100 >= non_ascii * 70
+}
+
+fn detect_gis_encoding(path: &str, encoding_pref: Option<&str>) -> Option<String> {
+    if !supports_gdal_encoding_option(path) {
+        return None;
+    }
+
+    let pref = encoding_pref.unwrap_or("auto").trim();
+    if pref.eq_ignore_ascii_case("WINDOWS-874")
+        || pref.eq_ignore_ascii_case("TIS-620")
+        || pref.eq_ignore_ascii_case("CP874")
+    {
+        return Some("WINDOWS-874".to_string());
+    }
+    if pref.eq_ignore_ascii_case("UTF-8") || pref.eq_ignore_ascii_case("UTF8") {
+        return Some("UTF-8".to_string());
+    }
+
+    // โหมด Auto: ตรวจไฟล์ .cpg ก่อน หากไม่มีจึงตรวจจากไฟล์ .dbf ข้างเคียง
+    let p = Path::new(path);
+    if let Some(cpg_path) = find_sibling_case_insensitive(p, "cpg") {
+        if let Ok(raw) = std::fs::read_to_string(&cpg_path) {
+            let enc = raw.trim().to_uppercase();
+            if enc.contains("874") || enc.contains("TIS") {
+                return Some("WINDOWS-874".to_string());
+            }
+            if enc.contains("UTF") {
+                return Some("UTF-8".to_string());
+            }
+        }
+        return None;
+    }
+
+    if let Some(dbf_path) = find_sibling_case_insensitive(p, "dbf") {
+        if dbf_looks_like_thai_874(&dbf_path) {
+            return Some("WINDOWS-874".to_string());
+        }
+    }
+
+    None
+}
+
+fn create_gis_view(
+    conn: &Connection,
+    path: &str,
+    encoding_pref: Option<&str>,
+) -> Result<(String, Option<String>), String> {
+    let view_name = sanitize_view_name(path);
+    let escaped_view = view_name.replace('"', "\"\"");
+    let escaped_path = path.replace('\'', "''");
+    let chosen_enc = detect_gis_encoding(path, encoding_pref);
+
+    if let Some(ref enc) = chosen_enc {
+        let escaped_enc = enc.replace('\'', "''");
+        let sql = format!(
+            "CREATE OR REPLACE VIEW \"{escaped_view}\" AS SELECT * FROM ST_Read('{escaped_path}', open_options = ['ENCODING={escaped_enc}']);"
+        );
+        if conn.execute_batch(&sql).is_ok() {
+            return Ok((view_name, Some(enc.clone())));
+        }
+    }
+
+    let fallback_sql = format!(
+        "CREATE OR REPLACE VIEW \"{escaped_view}\" AS SELECT * FROM ST_Read('{escaped_path}');"
+    );
+    conn.execute_batch(&fallback_sql).map_err(|e| e.to_string())?;
+    Ok((view_name, None))
+}
+
+async fn create_views_from_files(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> impl IntoResponse {
+    let req: GisImportRequest = serde_json::from_slice(&body).unwrap_or_default();
     let paths = tokio::task::spawn_blocking(pick_data_files_native)
         .await
         .unwrap_or_default();
@@ -1018,6 +1600,7 @@ async fn create_views_from_files(State(state): State<AppState>) -> impl IntoResp
     }
 
     let conn = state.conn.clone();
+    let encoding_pref = req.encoding;
     let result = tokio::task::spawn_blocking(move || {
         let conn = conn
             .lock()
@@ -1026,6 +1609,7 @@ async fn create_views_from_files(State(state): State<AppState>) -> impl IntoResp
         let mut created = Vec::new();
         let mut excel_rows_total = 0usize;
         let mut gis_count = 0usize;
+        let mut used_encodings: Vec<String> = Vec::new();
 
         for p in paths {
             if is_excel_path(&p) {
@@ -1034,15 +1618,14 @@ async fn create_views_from_files(State(state): State<AppState>) -> impl IntoResp
                 excel_rows_total += rows;
             } else if is_gis_path(&p) {
                 ensure_spatial_loaded(&conn)?;
-                let view_name = sanitize_view_name(&p);
-                let escaped_view = view_name.replace('"', "\"\"");
-                let escaped_path = p.replace('\'', "''");
-                let sql = format!(
-                    "CREATE OR REPLACE VIEW \"{escaped_view}\" AS SELECT * FROM ST_Read('{escaped_path}');"
-                );
-                conn.execute_batch(&sql).map_err(|e| e.to_string())?;
+                let (view_name, enc) = create_gis_view(&conn, &p, encoding_pref.as_deref())?;
                 created.push(view_name);
                 gis_count += 1;
+                if let Some(e) = enc {
+                    if !used_encodings.contains(&e) {
+                        used_encodings.push(e);
+                    }
+                }
             } else {
                 let view_name = sanitize_view_name(&p);
                 let escaped_view = view_name.replace('"', "\"\"");
@@ -1059,7 +1642,12 @@ async fn create_views_from_files(State(state): State<AppState>) -> impl IntoResp
             .map(|v| build_preview_sql_for_object(&conn, v));
 
         let detail = if gis_count > 0 {
-            Some(format!("โหลดไฟล์ GIS ({gis_count} เลเยอร์) ผ่าน ST_Read"))
+            let enc_note = if used_encodings.is_empty() {
+                String::new()
+            } else {
+                format!(" • ENCODING={}", used_encodings.join(", "))
+            };
+            Some(format!("โหลดไฟล์ GIS ({gis_count} เลเยอร์{enc_note}) ผ่าน ST_Read"))
         } else if excel_rows_total > 0 {
             Some(format!("นำเข้าข้อมูล Excel รวม {excel_rows_total} แถว"))
         } else {
@@ -1087,7 +1675,11 @@ async fn create_views_from_files(State(state): State<AppState>) -> impl IntoResp
     }
 }
 
-async fn import_gis_files(State(state): State<AppState>) -> impl IntoResponse {
+async fn import_gis_files(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> impl IntoResponse {
+    let req: GisImportRequest = serde_json::from_slice(&body).unwrap_or_default();
     let paths = tokio::task::spawn_blocking(pick_gis_files_native)
         .await
         .unwrap_or_default();
@@ -1105,6 +1697,7 @@ async fn import_gis_files(State(state): State<AppState>) -> impl IntoResponse {
     }
 
     let conn = state.conn.clone();
+    let encoding_pref = req.encoding;
     let result = tokio::task::spawn_blocking(move || {
         let conn = conn
             .lock()
@@ -1113,21 +1706,29 @@ async fn import_gis_files(State(state): State<AppState>) -> impl IntoResponse {
         ensure_spatial_loaded(&conn)?;
 
         let mut created = Vec::new();
+        let mut used_encodings: Vec<String> = Vec::new();
         for p in paths {
-            let view_name = sanitize_view_name(&p);
-            let escaped_view = view_name.replace('"', "\"\"");
-            let escaped_path = p.replace('\'', "''");
-            let sql = format!(
-                "CREATE OR REPLACE VIEW \"{escaped_view}\" AS SELECT * FROM ST_Read('{escaped_path}');"
-            );
-            conn.execute_batch(&sql).map_err(|e| e.to_string())?;
+            let (view_name, enc) = create_gis_view(&conn, &p, encoding_pref.as_deref())?;
             created.push(view_name);
+            if let Some(e) = enc {
+                if !used_encodings.contains(&e) {
+                    used_encodings.push(e);
+                }
+            }
         }
 
         let suggested_sql = created
             .first()
             .map(|v| build_preview_sql_for_object(&conn, v));
-        let detail = Some(format!("โหลดไฟล์ GIS สำเร็จ ({} เลเยอร์)", created.len()));
+        let enc_note = if used_encodings.is_empty() {
+            String::new()
+        } else {
+            format!(" • ENCODING={}", used_encodings.join(", "))
+        };
+        let detail = Some(format!(
+            "โหลดไฟล์ GIS สำเร็จ ({} เลเยอร์{enc_note})",
+            created.len()
+        ));
 
         Ok::<CreateViewsResponse, String>(CreateViewsResponse {
             created,
@@ -1866,6 +2467,7 @@ async fn open_db_file(State(state): State<AppState>) -> impl IntoResponse {
     let conn_arc = state.conn.clone();
     let interrupt_arc = state.interrupt.clone();
     let db_path_arc = state.db_path.clone();
+    let resource_cfg_arc = state.resource_cfg.clone();
 
     let result = tokio::task::spawn_blocking(move || {
         let mut conn = conn_arc
@@ -1884,7 +2486,7 @@ async fn open_db_file(State(state): State<AppState>) -> impl IntoResponse {
         }
 
         let new_conn = Connection::open(&path).map_err(|e| e.to_string())?;
-        init_connection(&new_conn);
+        init_connection(&new_conn, &resource_cfg_arc);
         let new_interrupt = new_conn.interrupt_handle();
         *conn = new_conn;
 
@@ -1945,6 +2547,7 @@ async fn save_db_file(State(state): State<AppState>) -> impl IntoResponse {
     let conn_arc = state.conn.clone();
     let interrupt_arc = state.interrupt.clone();
     let db_path_arc = state.db_path.clone();
+    let resource_cfg_arc = state.resource_cfg.clone();
 
     let result = tokio::task::spawn_blocking(move || {
         let mut conn = conn_arc
@@ -1985,7 +2588,7 @@ async fn save_db_file(State(state): State<AppState>) -> impl IntoResponse {
         }
 
         let new_conn = Connection::open(&path).map_err(|e| e.to_string())?;
-        init_connection(&new_conn);
+        init_connection(&new_conn, &resource_cfg_arc);
         let new_interrupt = new_conn.interrupt_handle();
         *conn = new_conn;
 
@@ -2023,13 +2626,14 @@ async fn reset_memory_db(State(state): State<AppState>) -> impl IntoResponse {
     let conn_arc = state.conn.clone();
     let interrupt_arc = state.interrupt.clone();
     let db_path_arc = state.db_path.clone();
+    let resource_cfg_arc = state.resource_cfg.clone();
 
     let result = tokio::task::spawn_blocking(move || {
         let mut conn = conn_arc
             .lock()
             .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
         let new_conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        init_connection(&new_conn);
+        init_connection(&new_conn, &resource_cfg_arc);
         let new_interrupt = new_conn.interrupt_handle();
         *conn = new_conn;
 
@@ -2185,6 +2789,362 @@ async fn save_sql_file(Json(req): Json<SaveSqlRequest>) -> impl IntoResponse {
             }),
         )
             .into_response(),
+    }
+}
+
+// --- View SQL Inspector & Materialize (VIEW -> TABLE) ---
+
+async fn get_view_sql(
+    State(state): State<AppState>,
+    Json(req): Json<ViewSqlRequest>,
+) -> impl IntoResponse {
+    let name = req.name.trim().to_string();
+    if name.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "ไม่ได้ระบุชื่อ View".into(),
+            }),
+        )
+            .into_response();
+    }
+
+    let conn_arc = state.conn.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let conn = conn_arc
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+
+        let raw_sql: String = conn
+            .query_row(
+                "SELECT sql FROM duckdb_views() WHERE schema_name = 'main' AND NOT internal AND view_name = ? LIMIT 1",
+                [name.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("ไม่พบนิยาม SQL ของ View \"{name}\": {e}"))?;
+
+        let trimmed = raw_sql.trim();
+        let normalized = if trimmed.len() >= 12 && trimmed[..12].eq_ignore_ascii_case("CREATE VIEW ") {
+            format!("CREATE OR REPLACE VIEW {}", &trimmed[12..])
+        } else {
+            trimmed.to_string()
+        };
+        let final_sql = if normalized.ends_with(';') {
+            normalized
+        } else {
+            format!("{normalized};")
+        };
+
+        Ok::<ViewSqlResponse, String>(ViewSqlResponse {
+            name,
+            sql: final_sql,
+        })
+    })
+    .await;
+
+    match result {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Worker error: {e}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn materialize_view(
+    State(state): State<AppState>,
+    Json(req): Json<MaterializeRequest>,
+) -> impl IntoResponse {
+    let source = req.name.trim().to_string();
+    if source.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "ไม่ได้ระบุชื่อ View ต้นทาง".into(),
+            }),
+        )
+            .into_response();
+    }
+
+    let target = req
+        .target_name
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&source)
+        .to_string();
+    let drop_view = req.drop_view.unwrap_or(target.eq_ignore_ascii_case(&source));
+
+    let conn_arc = state.conn.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let start = Instant::now();
+        let conn = conn_arc
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+
+        let esc_src = source.replace('"', "\"\"");
+        let esc_tgt = target.replace('"', "\"\"");
+
+        if target.eq_ignore_ascii_case(&source) {
+            let tmp_name = format!("__duck_mat_tmp_{}__", std::process::id());
+            let esc_tmp = tmp_name.replace('"', "\"\"");
+            let create_tmp = format!(
+                "CREATE OR REPLACE TABLE \"{esc_tmp}\" AS SELECT * FROM \"{esc_src}\";"
+            );
+            conn.execute_batch(&create_tmp)
+                .map_err(|e| format!("สร้างตารางชั่วคราวไม่สำเร็จ: {e}"))?;
+
+            let swap_sql = format!(
+                "DROP VIEW IF EXISTS \"{esc_src}\";
+                 ALTER TABLE \"{esc_tmp}\" RENAME TO \"{esc_tgt}\";"
+            );
+            if let Err(e) = conn.execute_batch(&swap_sql) {
+                let _ = conn.execute_batch(&format!("DROP TABLE IF EXISTS \"{esc_tmp}\";"));
+                return Err(format!("สลับ VIEW เป็น TABLE ไม่สำเร็จ: {e}"));
+            }
+        } else {
+            let create_sql = format!(
+                "CREATE OR REPLACE TABLE \"{esc_tgt}\" AS SELECT * FROM \"{esc_src}\";"
+            );
+            conn.execute_batch(&create_sql)
+                .map_err(|e| format!("สร้างตาราง \"{target}\" ไม่สำเร็จ: {e}"))?;
+
+            if drop_view {
+                let _ = conn.execute_batch(&format!("DROP VIEW IF EXISTS \"{esc_src}\";"));
+            }
+        }
+
+        let row_count: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM \"{esc_tgt}\""), [], |row| {
+                row.get(0)
+            })
+            .unwrap_or(0);
+
+        Ok::<MaterializeResponse, String>(MaterializeResponse {
+            table_name: target,
+            row_count,
+            elapsed_ms: start.elapsed().as_millis(),
+        })
+    })
+    .await;
+
+    match result {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Worker error: {e}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+// --- Custom Snippets (snippets.json created only when user adds/saves) ---
+
+fn snippets_file_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("snippets.json")))
+        .unwrap_or_else(|| PathBuf::from("snippets.json"))
+}
+
+async fn get_snippets() -> impl IntoResponse {
+    let result = tokio::task::spawn_blocking(|| {
+        let path = snippets_file_path();
+        let path_str = path.to_string_lossy().replace('\\', "/");
+        if !path.is_file() {
+            return Ok::<SnippetsResponse, String>(SnippetsResponse {
+                exists: false,
+                path: path_str,
+                snippets: vec![],
+            });
+        }
+        let raw = std::fs::read_to_string(&path)
+            .map_err(|e| format!("อ่านไฟล์ snippets.json ไม่สำเร็จ: {e}"))?;
+        let clean = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
+        let snippets: Vec<CustomSnippet> = serde_json::from_str(clean)
+            .map_err(|e| format!("รูปแบบไฟล์ snippets.json ไม่ถูกต้อง: {e}"))?;
+        Ok(SnippetsResponse {
+            exists: true,
+            path: path_str,
+            snippets,
+        })
+    })
+    .await;
+
+    match result {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Worker error: {e}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn save_snippets(Json(req): Json<SaveSnippetsRequest>) -> impl IntoResponse {
+    let result = tokio::task::spawn_blocking(move || {
+        let path = snippets_file_path();
+        let path_str = path.to_string_lossy().replace('\\', "/");
+        let pretty = serde_json::to_string_pretty(&req.snippets)
+            .map_err(|e| format!("แปลง JSON ไม่สำเร็จ: {e}"))?;
+        std::fs::write(&path, pretty.as_bytes())
+            .map_err(|e| format!("บันทึกไฟล์ snippets.json ไม่สำเร็จ: {e}"))?;
+        Ok::<SaveSnippetsResponse, String>(SaveSnippetsResponse {
+            path: path_str,
+            count: req.snippets.len(),
+        })
+    })
+    .await;
+
+    match result {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Worker error: {e}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+// --- RAM Monitor & Spill-to-Disk Settings ---
+
+fn read_resource_status(conn: &Connection) -> ResourceStatusResponse {
+    let (memory_used_bytes, temp_used_bytes): (i64, i64) = conn
+        .query_row(
+            "SELECT COALESCE(SUM(memory_usage_bytes), 0)::BIGINT, COALESCE(SUM(temporary_storage_bytes), 0)::BIGINT FROM duckdb_memory()",
+            [],
+            |row| Ok((row.get(0).unwrap_or(0), row.get(1).unwrap_or(0))),
+        )
+        .unwrap_or((0, 0));
+
+    let memory_limit: String = conn
+        .query_row("SELECT current_setting('memory_limit')::VARCHAR", [], |row| {
+            row.get(0)
+        })
+        .unwrap_or_else(|_| "auto".to_string());
+
+    let temp_directory: String = conn
+        .query_row(
+            "SELECT current_setting('temp_directory')::VARCHAR",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or_default();
+
+    let threads: String = conn
+        .query_row("SELECT current_setting('threads')::VARCHAR", [], |row| {
+            row.get(0)
+        })
+        .unwrap_or_else(|_| "auto".to_string());
+
+    ResourceStatusResponse {
+        busy: false,
+        memory_used_bytes,
+        temp_used_bytes,
+        memory_limit,
+        temp_directory,
+        threads,
+    }
+}
+
+async fn get_resources(State(state): State<AppState>) -> impl IntoResponse {
+    let conn_arc = state.conn.clone();
+    let result = tokio::task::spawn_blocking(move || match conn_arc.try_lock() {
+        Ok(conn) => read_resource_status(&conn),
+        Err(_) => ResourceStatusResponse {
+            busy: true,
+            memory_used_bytes: 0,
+            temp_used_bytes: 0,
+            memory_limit: String::new(),
+            temp_directory: String::new(),
+            threads: String::new(),
+        },
+    })
+    .await;
+
+    match result {
+        Ok(resp) => (StatusCode::OK, Json(resp)).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Worker error: {e}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn update_resources_config(
+    State(state): State<AppState>,
+    Json(req): Json<ResourceConfigRequest>,
+) -> impl IntoResponse {
+    let conn_arc = state.conn.clone();
+    let cfg_arc = state.resource_cfg.clone();
+
+    let new_cfg = ResourceConfig {
+        memory_limit: req
+            .memory_limit
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        temp_directory: req
+            .temp_directory
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        threads: req.threads,
+    };
+
+    let result = tokio::task::spawn_blocking(move || {
+        let conn = conn_arc
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+        apply_resource_config(&conn, &new_cfg)?;
+        if let Ok(mut guard) = cfg_arc.lock() {
+            *guard = new_cfg;
+        }
+        Ok::<ResourceStatusResponse, String>(read_resource_status(&conn))
+    })
+    .await;
+
+    match result {
+        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: format!("Worker error: {e}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn pick_temp_dir() -> Json<PickDirResponse> {
+    let picked = tokio::task::spawn_blocking(pick_folder_native)
+        .await
+        .ok()
+        .flatten();
+    match picked {
+        Some(path) => Json(PickDirResponse {
+            cancelled: false,
+            path: Some(path),
+        }),
+        None => Json(PickDirResponse {
+            cancelled: true,
+            path: None,
+        }),
     }
 }
 
@@ -2547,7 +3507,7 @@ fn pick_save_path_native() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
         let script = r#"
-            POSIX path of (choose file name with prompt "Export (.csv, .parquet, .geojson, .kml, .gpkg, .shp)" default name "export.csv")
+            POSIX path of (choose file name with prompt "Export (.csv, .xlsx, .parquet, .geojson, .kml, .gpkg, .shp)" default name "export.csv")
         "#;
         let out = std::process::Command::new("osascript")
             .arg("-e")
@@ -2569,6 +3529,7 @@ fn pick_save_path_native() -> Option<String> {
         let mut dialog = rfd::FileDialog::new()
             .set_file_name("export.csv")
             .add_filter("CSV File", &["csv"])
+            .add_filter("Excel Workbook (.xlsx)", &["xlsx"])
             .add_filter("Parquet File (ZSTD)", &["parquet"])
             .add_filter("KML File (Google My Maps)", &["kml"])
             .add_filter("GeoJSON File", &["geojson"])
