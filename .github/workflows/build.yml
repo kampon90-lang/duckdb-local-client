@@ -1,6 +1,5 @@
 name: Build Release (macOS, Windows & Linux)
 
-
 on:
   workflow_dispatch:
   push:
@@ -12,6 +11,7 @@ permissions:
 
 jobs:
   build:
+    name: Build ${{ matrix.target_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -32,18 +32,22 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Checkout code (SHA-256 compatible)
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Linux Wayland & X11 dependencies
+        if: runner.os == 'Linux'
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target_name }}
 
       - name: Build release binary
         run: cargo build --release
@@ -51,8 +55,8 @@ jobs:
       - name: Package (macOS & Linux)
         if: runner.os == 'macOS' || runner.os == 'Linux'
         run: |
-          cd target/release
-          tar -czf ../../${{ matrix.asset_name }} ${{ matrix.bin_name }}
+          chmod +x target/release/${{ matrix.bin_name }}
+          tar -czvf ${{ matrix.asset_name }} -C target/release ${{ matrix.bin_name }}
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
