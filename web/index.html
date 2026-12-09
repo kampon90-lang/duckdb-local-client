@@ -1,0 +1,2942 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DuckDB Local Client</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --panel: #181b22;
+      --panel-2: #1f242e;
+      --border: #2b303b;
+      --text: #e6e9ef;
+      --muted: #9aa3b2;
+      --accent: #facc15;
+      --danger: #ef4444;
+      --editor-font: 14px;
+      --table-font: 13px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      padding: 8px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    header .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-right: auto;
+    }
+    header .title {
+      font-weight: 700;
+      color: var(--accent);
+      font-size: 15px;
+    }
+    .pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #232834;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.online {
+      color: #86efac;
+      border-color: #166534;
+      background: #14291d;
+    }
+    .pill.offline {
+      color: #fca5a5;
+      border-color: #991b1b;
+      background: #2c1517;
+    }
+    .pill-btn {
+      font-size: 11px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .pill-btn.spatial-ready {
+      color: #67e8f9;
+      border-color: #0e7490;
+      background: #0f2936;
+    }
+    .pill-btn.spatial-off {
+      color: #fde68a;
+      border-color: #92400e;
+      background: #2b2111;
+    }
+    button, select {
+      background: #262b36;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12.5px;
+    }
+    button:hover { background: #323846; }
+    button.primary {
+      background: var(--accent);
+      color: #111;
+      font-weight: 600;
+      border-color: var(--accent);
+    }
+    button.danger { border-color: var(--danger); color: #fca5a5; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .font-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: #20242e;
+      padding: 2px 5px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .font-group button {
+      padding: 2px 6px;
+      font-size: 12px;
+      border: none;
+      background: transparent;
+    }
+    .font-group button:hover { background: #323846; }
+    .bom-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .bom-check input { accent-color: var(--accent); cursor: pointer; }
+
+    /* Main Split Layout */
+    .layout {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Sidebar */
+    aside.sidebar {
+      width: 315px;
+      min-width: 245px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .db-box {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #14171e;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .db-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .db-name {
+      flex: 1;
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, monospace;
+      color: #93c5fd;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+    .db-actions {
+      display: flex;
+      gap: 5px;
+    }
+    .db-actions button {
+      flex: 1;
+      padding: 3px 6px;
+      font-size: 11.5px;
+    }
+    .sidebar-head {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      flex-wrap: wrap;
+    }
+    .sidebar-head span { margin-right: auto; }
+    .sidebar-head button { padding: 3px 6px; font-size: 11px; }
+    .btn-excel { border-color: #166534; color: #86efac; }
+    .btn-gis { border-color: #0e7490; color: #67e8f9; }
+    .sidebar-filter {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-filter input {
+      width: 100%;
+      background: #0d0f13;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+    .sidebar-filter input:focus { border-color: var(--accent); }
+    .schema-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      font-size: 13px;
+    }
+    .schema-empty {
+      color: var(--muted);
+      font-size: 12px;
+      padding: 12px 8px;
+      line-height: 1.5;
+    }
+    details.schema-obj {
+      margin-bottom: 4px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+    }
+    details.schema-obj[open] {
+      background: #14171e;
+      border-color: #252a35;
+    }
+    details.schema-obj summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 5px;
+      cursor: pointer;
+      border-radius: 6px;
+      user-select: none;
+    }
+    details.schema-obj summary:hover { background: #222733; }
+    .obj-badge {
+      font-size: 9.5px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .obj-badge.VIEW { background: #1e3a5f; color: #7dd3fc; }
+    .obj-badge.TABLE { background: #3b2f16; color: #fde047; }
+    .obj-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+      margin-left: 2px;
+    }
+    .obj-icon-btn {
+      padding: 1px 5px;
+      font-size: 11px;
+      opacity: 0.72;
+      flex-shrink: 0;
+    }
+    .obj-icon-btn:hover { opacity: 1; }
+    .obj-expand-btn { color: #93c5fd; }
+    .obj-stats-btn { color: #c084fc; }
+    .obj-drop-btn {
+      color: #fca5a5;
+      border-color: transparent;
+      background: transparent;
+    }
+    .obj-drop-btn:hover {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: var(--danger);
+    }
+    .col-list {
+      padding: 2px 6px 6px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .col-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+    }
+    .col-item:hover { background: #232836; }
+    .col-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .col-type {
+      color: var(--muted);
+      font-size: 10.5px;
+      flex-shrink: 0;
+    }
+    .col-type.geom { color: #67e8f9; }
+    .col-top-btn {
+      padding: 0 5px;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #fde047;
+      background: transparent;
+      border-color: transparent;
+      opacity: 0.45;
+      flex-shrink: 0;
+    }
+    .col-item:hover .col-top-btn { opacity: 0.9; }
+    .col-top-btn:hover {
+      opacity: 1 !important;
+      background: #2f3646;
+      border-color: var(--border);
+    }
+
+    /* Right Workspace */
+    main.workspace {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* Editor Tab Bar & Tools */
+    .editor-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px 0 10px;
+      background: #14171e;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tabs-scroll {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+      overflow-x: auto;
+      min-width: 0;
+      scrollbar-width: none;
+    }
+    .tabs-scroll::-webkit-scrollbar { display: none; }
+    .q-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      background: #1a1e27;
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 6px 6px 0 0;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .q-tab.active {
+      background: #0d0f13;
+      color: var(--accent);
+      border-color: #3a4254;
+      font-weight: 600;
+    }
+    .q-tab-close {
+      font-size: 11px;
+      opacity: 0.6;
+      padding: 0 3px;
+      border-radius: 3px;
+    }
+    .q-tab-close:hover { opacity: 1; background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .tab-add-btn {
+      padding: 3px 8px;
+      font-size: 11.5px;
+      margin-bottom: 4px;
+      flex-shrink: 0;
+    }
+    .editor-tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 4px;
+      position: relative;
+    }
+    .editor-tools button {
+      padding: 3px 8px;
+      font-size: 11.5px;
+    }
+
+    /* Dropdown Helper Menus */
+    .helper-menu {
+      position: absolute;
+      right: 0;
+      top: 100%;
+      margin-top: 4px;
+      width: 390px;
+      max-height: 420px;
+      overflow-y: auto;
+      background: #1b202b;
+      border: 1px solid #3a4254;
+      border-radius: 8px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      z-index: 60;
+      display: none;
+      padding: 6px;
+    }
+    .helper-menu.open { display: block; }
+    .helper-item {
+      padding: 7px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .helper-item:hover { background: #2b3447; }
+    .helper-code {
+      font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+      font-size: 12px;
+      color: #4ade80;
+    }
+    .helper-code.gis { color: #67e8f9; }
+    .helper-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    /* History Drawer */
+    .history-drawer {
+      position: absolute;
+      top: 34px;
+      right: 0;
+      bottom: 0;
+      width: 360px;
+      max-width: 90%;
+      background: #161922;
+      border-left: 1px solid #3a4254;
+      box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+      z-index: 55;
+      display: none;
+      flex-direction: column;
+    }
+    .history-drawer.open { display: flex; }
+    .history-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .history-head span { margin-right: auto; }
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .history-item {
+      background: #1e222d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      cursor: pointer;
+    }
+    .history-item:hover { border-color: var(--accent); }
+    .history-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .history-sql {
+      font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+      font-size: 12px;
+      color: var(--text);
+      white-space: pre-wrap;
+      max-height: 68px;
+      overflow: hidden;
+      word-break: break-all;
+    }
+
+    /* SQL Editor with Line Numbers & Overlay Highlighting */
+    .editor-shell {
+      display: flex;
+      height: 220px;
+      min-height: 110px;
+      max-height: 62vh;
+      resize: vertical;
+      overflow: hidden;
+      background: #0d0f13;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .line-gutter {
+      min-width: 44px;
+      padding: 12px 10px 24px 8px;
+      background: #0a0c10;
+      border-right: 1px solid #1f242e;
+      color: #566074;
+      text-align: right;
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, "Liberation Mono", "Courier New", monospace;
+      font-size: var(--editor-font);
+      font-weight: 400;
+      line-height: 1.55;
+      white-space: pre;
+      overflow: hidden;
+      user-select: none;
+      flex-shrink: 0;
+    }
+    .editor-code-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+    }
+    .hl-backdrop, #sqlInput {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      padding: 12px 24px 24px 14px;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, "Liberation Mono", "Courier New", monospace;
+      font-size: var(--editor-font);
+      font-weight: 400;
+      font-style: normal;
+      line-height: 1.55;
+      tab-size: 2;
+      -moz-tab-size: 2;
+      white-space: pre;
+      overflow: auto;
+      letter-spacing: 0;
+      word-spacing: 0;
+      font-kerning: none;
+      font-variant-ligatures: none;
+      font-feature-settings: "liga" 0, "calt" 0;
+      scrollbar-width: thin;
+      box-sizing: border-box;
+    }
+    .hl-backdrop {
+      pointer-events: none;
+      color: #e6e9ef;
+      background: transparent;
+      z-index: 1;
+      scrollbar-color: transparent transparent;
+    }
+    .hl-backdrop::-webkit-scrollbar,
+    #sqlInput::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    .hl-backdrop::-webkit-scrollbar-thumb,
+    .hl-backdrop::-webkit-scrollbar-track,
+    .hl-backdrop::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    #sqlInput::-webkit-scrollbar-thumb {
+      background: #333a48;
+      border-radius: 5px;
+    }
+    #sqlInput::-webkit-scrollbar-track,
+    #sqlInput::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    #sqlInput {
+      background: transparent;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: var(--accent);
+      resize: none;
+      outline: none;
+      z-index: 2;
+    }
+    #sqlInput::selection {
+      background: rgba(250, 204, 21, 0.28);
+    }
+
+    /* ใช้เฉพาะสี ห้ามเปลี่ยน font-weight หรือ font-style เพื่อไม่ให้ Cursor เหลื่อม */
+    .tok-kw { color: #60a5fa; }
+    .tok-fn { color: #c084fc; }
+    .tok-str { color: #4ade80; }
+    .tok-ident { color: #fbbf24; }
+    .tok-num { color: #fb923c; }
+    .tok-comment { color: #64748b; }
+
+    /* Autocomplete Popup */
+    .ac-popup {
+      position: fixed;
+      z-index: 70;
+      min-width: 240px;
+      max-width: 380px;
+      max-height: 240px;
+      overflow-y: auto;
+      background: #1b202b;
+      border: 1px solid #3a4254;
+      border-radius: 6px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      display: none;
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, "Liberation Mono", "Courier New", monospace;
+      font-size: 12.5px;
+    }
+    .ac-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    .ac-item.active, .ac-item:hover { background: #2b3447; }
+    .ac-kind {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-weight: 700;
+      min-width: 40px;
+      text-align: center;
+    }
+    .ac-kind.KW { background: #1e3a8a; color: #93c5fd; }
+    .ac-kind.FN { background: #4c1d95; color: #d8b4fe; }
+    .ac-kind.VIEW { background: #164e63; color: #67e8f9; }
+    .ac-kind.TABLE { background: #422006; color: #fde047; }
+    .ac-kind.COL { background: #14532d; color: #86efac; }
+    .ac-label {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ac-meta {
+      color: var(--muted);
+      font-size: 11px;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Status & Result Toolbar */
+    .result-bar {
+      padding: 6px 12px;
+      font-size: 12.5px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .status-text {
+      flex: 1;
+      min-width: 200px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .status-text.error { color: #fca5a5; white-space: normal; }
+    .status-text.ok { color: #86efac; }
+    .result-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .result-tools input {
+      width: 190px;
+      background: #0d0f13;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+    .result-tools input:focus { border-color: var(--accent); }
+    .result-tools button { padding: 4px 9px; font-size: 12px; }
+
+    /* Table */
+    .table-wrap {
+      flex: 1;
+      overflow: auto;
+      min-height: 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--table-font);
+      font-family: Consolas, "Cascadia Mono", Menlo, Monaco, "Liberation Mono", "Courier New", monospace;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid #222630;
+      padding: 6px 10px;
+      text-align: left;
+      white-space: nowrap;
+      max-width: 440px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--panel-2);
+      z-index: 1;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { background: #29303e; }
+    .sort-mark {
+      color: var(--accent);
+      margin-left: 5px;
+      font-size: 10px;
+    }
+    tbody tr:hover { background: #1d222c; }
+    .null-val { color: #64748b; font-style: italic; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="title">DuckDB Local</span>
+      <span id="connPill" class="pill">● Connecting...</span>
+      <span id="threadPill" class="pill">threads: ...</span>
+      <button id="spatialPill" class="pill-btn spatial-off" title="คลิกเพื่อติดตั้งหรือโหลด DuckDB Spatial Extension">Spatial: ...</button>
+    </div>
+
+    <button id="btnPick">+ Query CSV</button>
+
+    <div class="font-group" title="ปรับขนาดตัวอักษร">
+      <button id="btnFontDown">A-</button>
+      <span id="fontSizeLabel">14px</span>
+      <button id="btnFontUp">A+</button>
+    </div>
+
+    <label style="font-size:12px; color:var(--muted);">
+      แสดงผล:
+      <select id="maxRows">
+        <option value="200">200 แถว</option>
+        <option value="1000" selected>1,000 แถว</option>
+        <option value="5000">5,000 แถว</option>
+      </select>
+    </label>
+
+    <button id="btnRun" class="primary">Run (Ctrl+Enter)</button>
+    <button id="btnStop" class="danger" disabled>Stop</button>
+
+    <label class="bom-check" title="เติม UTF-8 BOM ให้ไฟล์ .csv เพื่อให้ Excel บน Windows เปิดภาษาไทยไม่เพี้ยน">
+      <input id="chkBom" type="checkbox" checked />
+      BOM
+    </label>
+    <button id="btnExportFull" title="Export ผลลัพธ์ทั้งหมด (CSV / Parquet / KML / GeoJSON / GPKG / SHP)">Export Full</button>
+    <button id="btnExit" class="danger">Exit</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="db-box">
+        <div class="db-row">
+          <span style="color:var(--muted);">DB:</span>
+          <span id="dbLabel" class="db-name" title=":memory:">:memory:</span>
+        </div>
+        <div class="db-actions">
+          <button id="btnOpenDb" title="เปิดไฟล์ฐานข้อมูล .duckdb">Open .duckdb</button>
+          <button id="btnSaveDb" title="บันทึก Workspace ปัจจุบันเป็นไฟล์ .duckdb">Save .duckdb</button>
+          <button id="btnResetMem" title="สลับกลับไปใช้ฐานข้อมูล :memory: ใหม่">:mem</button>
+        </div>
+      </div>
+
+      <div class="sidebar-head">
+        <span>Schema</span>
+        <button id="btnAddView" title="เลือกไฟล์ CSV/Parquet/JSON/Excel/GIS">+ View</button>
+        <button id="btnAddExcel" class="btn-excel" title="นำเข้าไฟล์ Excel (.xlsx/.xls/.xlsb/.ods) แบบ Offline">+ Excel</button>
+        <button id="btnAddGis" class="btn-gis" title="โหลดไฟล์ GIS (.shp/.geojson/.gpkg/.kml) ผ่าน ST_Read">+ GIS</button>
+        <button id="btnAddFolder" title="เลือกทั้งโฟลเดอร์เพื่อรวมไฟล์ CSV/Parquet เป็น View เดียว">+ Folder</button>
+        <button id="btnClearAll" class="danger" title="ลบ Table และ View ทั้งหมด">Clear</button>
+        <button id="btnRefreshSchema" title="รีเฟรช Schema">↻</button>
+      </div>
+      <div class="sidebar-filter">
+        <input id="schemaFilter" type="text" placeholder="ค้นหาตารางหรือคอลัมน์..." />
+      </div>
+      <div id="schemaList" class="schema-list"></div>
+    </aside>
+
+    <main class="workspace">
+      <div class="editor-bar">
+        <button id="btnFormat" class="tab-add-btn" title="จัดรูปแบบ SQL (Alt+F)">Format (Alt+F)</button>
+        <div id="tabsContainer" class="tabs-scroll"></div>
+        <button id="btnAddTab" class="tab-add-btn" title="เปิดแท็บ SQL ใหม่">+</button>
+        <div class="editor-tools">
+          <button id="btnOpenSql" title="เปิดไฟล์ .sql">Open .sql</button>
+          <button id="btnSaveSql" title="บันทึกแท็บปัจจุบันเป็นไฟล์ .sql (Ctrl+S)">Save .sql</button>
+          <button id="btnGisHelper" class="btn-gis" title="แม่แบบ SQL งานแผนที่และระบาดวิทยา">GIS / ระบาด ▾</button>
+          <button id="btnCsvHelper" title="แทรกพารามิเตอร์สำหรับไฟล์ CSV เจ้าปัญหา">CSV Helper ▾</button>
+          <button id="btnHistory" title="ดูประวัติคำสั่ง SQL ที่เคยรัน">History</button>
+
+          <div id="gisHelperMenu" class="helper-menu"></div>
+          <div id="csvHelperMenu" class="helper-menu"></div>
+        </div>
+      </div>
+
+      <div class="editor-shell">
+        <div id="lineGutter" class="line-gutter" aria-hidden="true">1</div>
+        <div class="editor-code-wrap">
+          <pre id="hlBackdrop" class="hl-backdrop" aria-hidden="true"></pre>
+          <textarea
+            id="sqlInput"
+            wrap="off"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            placeholder="พิมพ์ SQL ที่นี่ (Ctrl+Enter รัน, Alt+F จัดหน้า, Ctrl+/ Comment, Ctrl+S บันทึก .sql, Ctrl+Space Autocomplete)..."
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="result-bar">
+        <div id="statusBar" class="status-text">พร้อมใช้งาน • Ctrl+Enter รัน • Alt+F จัดรูปแบบ • Ctrl+/ Comment • Ctrl+S บันทึก .sql</div>
+        <div class="result-tools">
+          <input id="tableFilter" type="text" placeholder="กรองในผลลัพธ์..." />
+          <button id="btnCopyTsv" disabled title="คัดลอกตารางเป็น TSV วางลง Excel/Sheets ได้ทันที">Copy TSV (Excel)</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table id="resultTable"></table>
+      </div>
+
+      <div id="historyDrawer" class="history-drawer">
+        <div class="history-head">
+          <span>Query History</span>
+          <button id="btnClearHistory" class="danger" style="padding:2px 7px; font-size:11.5px;">Clear</button>
+          <button id="btnCloseHistory" style="padding:2px 7px; font-size:11.5px;">✕</button>
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+    </main>
+  </div>
+
+  <div id="acPopup" class="ac-popup"></div>
+
+  <script>
+    const sqlInput = document.getElementById("sqlInput");
+    const hlBackdrop = document.getElementById("hlBackdrop");
+    const lineGutter = document.getElementById("lineGutter");
+    const acPopup = document.getElementById("acPopup");
+    const schemaList = document.getElementById("schemaList");
+    const schemaFilter = document.getElementById("schemaFilter");
+    const connPill = document.getElementById("connPill");
+    const threadPill = document.getElementById("threadPill");
+    const spatialPill = document.getElementById("spatialPill");
+    const dbLabel = document.getElementById("dbLabel");
+    const statusBar = document.getElementById("statusBar");
+    const resultTable = document.getElementById("resultTable");
+    const tableFilter = document.getElementById("tableFilter");
+    const maxRowsEl = document.getElementById("maxRows");
+    const fontSizeLabel = document.getElementById("fontSizeLabel");
+    const chkBom = document.getElementById("chkBom");
+    const tabsContainer = document.getElementById("tabsContainer");
+    const csvHelperMenu = document.getElementById("csvHelperMenu");
+    const gisHelperMenu = document.getElementById("gisHelperMenu");
+    const historyDrawer = document.getElementById("historyDrawer");
+    const historyList = document.getElementById("historyList");
+
+    const btnRun = document.getElementById("btnRun");
+    const btnStop = document.getElementById("btnStop");
+    const btnPick = document.getElementById("btnPick");
+    const btnAddView = document.getElementById("btnAddView");
+    const btnAddExcel = document.getElementById("btnAddExcel");
+    const btnAddGis = document.getElementById("btnAddGis");
+    const btnAddFolder = document.getElementById("btnAddFolder");
+    const btnClearAll = document.getElementById("btnClearAll");
+    const btnRefreshSchema = document.getElementById("btnRefreshSchema");
+    const btnOpenDb = document.getElementById("btnOpenDb");
+    const btnSaveDb = document.getElementById("btnSaveDb");
+    const btnResetMem = document.getElementById("btnResetMem");
+    const btnExportFull = document.getElementById("btnExportFull");
+    const btnCopyTsv = document.getElementById("btnCopyTsv");
+    const btnExit = document.getElementById("btnExit");
+    const btnFontDown = document.getElementById("btnFontDown");
+    const btnFontUp = document.getElementById("btnFontUp");
+    const btnAddTab = document.getElementById("btnAddTab");
+    const btnOpenSql = document.getElementById("btnOpenSql");
+    const btnSaveSql = document.getElementById("btnSaveSql");
+    const btnFormat = document.getElementById("btnFormat");
+    const btnCsvHelper = document.getElementById("btnCsvHelper");
+    const btnGisHelper = document.getElementById("btnGisHelper");
+    const btnHistory = document.getElementById("btnHistory");
+    const btnCloseHistory = document.getElementById("btnCloseHistory");
+    const btnClearHistory = document.getElementById("btnClearHistory");
+
+    // --- State ---
+    const DEFAULT_SQL = "SELECT version() AS duckdb_version, current_setting('threads') AS cpu_threads;";
+    let currentSchema = [];
+    let spatialLoaded = false;
+    let spatialInstallPath = null;
+    let fontSize = Number(localStorage.getItem("duck_ui_font_size") || 14);
+    let acItems = [];
+    let acIndex = 0;
+    let acTokenRange = null;
+    let lastLineCount = 0;
+
+    let lastResult = null;
+    let sortState = { colIdx: -1, dir: 0 };
+
+    const savedBom = localStorage.getItem("duck_ui_csv_bom");
+    chkBom.checked = savedBom === null ? true : savedBom === "true";
+    chkBom.addEventListener("change", () => {
+      localStorage.setItem("duck_ui_csv_bom", String(chkBom.checked));
+    });
+
+    // --- Helper Snippets (CSV & Epidemiology GIS) ---
+    const CSV_SNIPPETS = [
+      {
+        title: "all_varchar = true",
+        desc: "อ่านทุกคอลัมน์เป็นข้อความ (กันเลข 0 นำหน้าหาย / ข้อมูลปนชนิด)",
+        code: "all_varchar = true",
+      },
+      {
+        title: "ignore_errors = true",
+        desc: "ข้ามแถวที่โครงสร้างพังหรือคอลัมน์เกินโดยไม่หยุดทำงาน",
+        code: "ignore_errors = true",
+      },
+      {
+        title: "skip = 1",
+        desc: "ข้ามบรรทัดหัวกระดาษด้านบนก่อนถึงชื่อคอลัมน์",
+        code: "skip = 1",
+      },
+      {
+        title: "header = false",
+        desc: "ไฟล์ไม่มีแถวหัวตาราง (ตั้งชื่อ column0, column1 อัตโนมัติ)",
+        code: "header = false",
+      },
+      {
+        title: "union_by_name = true, filename = '_source_file'",
+        desc: "รวมหลายไฟล์ที่ลำดับหรือชื่อคอลัมน์ไม่ตรงกัน + คอลัมน์ระบุไฟล์ต้นทาง",
+        code: "union_by_name = true, filename = '_source_file'",
+      },
+      {
+        title: "delim = '\\t'",
+        desc: "กำหนดตัวคั่นคอลัมน์เป็น Tab (สำหรับไฟล์ TSV)",
+        code: "delim = '\\t'",
+      },
+      {
+        title: "แม่แบบ read_csv(...) เต็มรูปแบบ",
+        desc: "แทรกโครงสร้าง Query สำหรับเปิดไฟล์ CSV เจ้าปัญหา",
+        code:
+`SELECT *
+FROM read_csv(
+  'path/to/file.csv',
+  all_varchar = true,
+  ignore_errors = true,
+  skip = 0
+)
+LIMIT 100;`,
+      },
+      {
+        title: "แม่แบบสำหรับอ่านคารางข้อมูลขนาดใหญ่",
+        desc: "สำหรับการ Query และ Grouping กลุ่มข้อมูลที่ใช้บ่อย",
+        code:
+`CREATE VIEW Name_summary AS
+SELECT
+  "ชื่อ-สกุล",
+  "เลขประจำตัวประชาชน",
+  "ประเภทเกษตรกร",
+  "สถานที่เลี้ยงสัตว์ เลขที่" AS "บ้านเลขที่",
+  "สถานที่เลี้ยงสัตว์ หมู่ที่/หมู่บ้าน" AS "หมู่ที่",
+  "สถานที่เลี้ยงสัตว์ ตำบล" AS "ตำบล",
+  "สถานที่เลี้ยงสัตว์ อำเภอ" AS "อำเภอ",
+  "สถานที่เลี้ยงสัตว์ จังหวัด" AS "จังหวัด",
+  "สถานที่เลี้ยงสัตว์ ละติจูด" AS "LAT",
+  "สถานที่เลี้ยงสัตว์ ลองจิจูด" AS "LONG",
+  COALESCE(list_sum([
+    "โคเนื้อ พื้นเมือง เพศผู้(ตัว)",
+    "โคเนื้อ พื้นเมือง เพศเมีย (แรกเกิด ถึงโคสาว) (ตัว)",
+    "โคเนื้อ พื้นเมือง เพศเมีย (ตั้งท้องแรก ขึ้นไป) (ตัว)",
+    "โคเนื้อ พันธุ์แท้ เพศผู้ (ตัว)",
+    "โคเนื้อ พันธุ์แท้ เพศเมีย (แรกเกิด ถึงโคสาว) (ตัว)",
+    "โคเนื้อ พันธุ์แท้ เพศเมีย (ตั้งท้องแรก ขึ้นไป) (ตัว)",
+    "โคเนื้อ ลูกผสม เพศผู้ (ตัว))",
+    "โคเนื้อ ลูกผสม เพศเมีย (แรกเกิด ถึงโคสาว) (ตัว)",
+    "โคเนื้อ ลูกผสม เพศเมีย (ตั้งท้องแรก ขึ้นไป) (ตัว)",
+    "โคเนื้อ ขุน (ตัว)"
+  ]), 0) AS "โคเนื้อ",
+  COALESCE(list_sum([
+    "โคนม เพศเมีย ลูกโค (ตัว)",
+    "โคนม เพศเมีย โคสาว (ตัว)",
+    "โคนม เพศเมีย (โคกำลังรีดนม) (ตัว)",
+    "โคนม เพศเมีย (โคแห้งนม) (ตัว)",
+    "โคนม เพศผู้ (ตัว)"
+  ]), 0) AS "โคนม",
+  COALESCE(list_sum([
+    "รวมกระบือ พื้นเมือง (ตัว)",
+    "รวมกระบือ นม (ตัว)"
+  ]), 0) AS "กระบือ",
+  COALESCE(list_sum([
+    "สุกร พื้นเมือง (ตัว)",
+    "สุกรพันธุ์ พ่อพันธุ์ (ตัว)",
+    "สุกรพันธุ์ แม่พันธุ์ (ตัว)",
+    "ลูกสุกรขุน (ตัว)",
+    "สุกรขุน (ตัว)",
+    "ลูกสุกรพันธุ์เพศเมีย (ตัว)",
+    "ลูกสุกรพันธุ์เพศผู้ (ตัว)"
+  ]), 0) AS "สุกร",
+  COALESCE(list_sum([
+    "ไก่ พื้นเมือง (ตัว)",
+    "ไก่ สามสาย (ตัว)"
+  ]), 0) AS "ไก่พื้นเมือง",
+  "ไก่เนื้อ (Boiler) (ตัว)" AS "ไก่เนื้อ",
+  "ไก่ไข่ (Layer) (ตัว)" AS "ไก่ไข่",
+  COALESCE(list_sum([
+    "เป็ดเทศ (ตัว)",
+    "เป็ดเนื้อ (ตัว)",
+    "เป็ดเนื้อไล่ทุ่ง (ตัว)"
+  ]), 0) AS "เป็ดเนื้อ",
+  COALESCE(list_sum([
+    "เป็ดไข่ (ตัว)",
+    "เป็ดไข่ไล่ทุ่ง (ตัว)"
+  ]), 0) AS "เป็ดไข่",
+  "รวมแพะเนื้อ (ตัว)" AS "แพะเนื้อ",
+  "รวมแพะนม (ตัว)" AS "แพะนม",
+  COALESCE(list_sum([
+    "แกะ เพศผู้ (ตัว)",
+    "แกะ เพศเมีย แรกเกิดถึงแกะสาว (ตัว)",
+    "แกะ เพศเมีย ตั้งท้องแรกขึ้นไป (ตัว)"
+  ]), 0) AS "แกะ",
+  "นกกระทา พันธุ์เนื้อ (ตัว)" AS "นกกระทาเนื้อ",
+  "นกกระทา พันธุ์ไข่ (ตัว)" AS "นกกระทาไข่"
+FROM "Source_of_csv_file";
+`,
+      },
+    ];
+
+    const GIS_SNIPPETS = [
+      {
+        title: "1. กรองฟาร์มในรัศมี 5 กม. / 10 กม. จากจุดเกิดโรค",
+        desc: "คำนวณระยะทางจริง (UTM 47N) พร้อมจัดกลุ่มเขตโรคระบาด 5 กม. / เฝ้าระวัง 10 กม.",
+        code:
+`-- ใช้ EPSG:32647 (UTM 47N ภาคเหนือ/กลาง/ตะวันตก/ใต้) หรือ EPSG:32648 (ภาคอีสาน)
+WITH outbreak AS (
+  SELECT
+    ST_Transform(ST_Point(99.8500, 12.0800), 'EPSG:4326', 'EPSG:32647', always_xy := true) AS pt
+),
+farms_utm AS (
+  SELECT
+    f.*,
+    ST_Distance(
+      ST_Transform(ST_Point(TRY_CAST(f."LONG" AS DOUBLE), TRY_CAST(f."LAT" AS DOUBLE)), 'EPSG:4326', 'EPSG:32647', always_xy := true),
+      o.pt
+    ) / 1000.0 AS dist_km
+  FROM "ชื่อตารางฟาร์ม" f
+  CROSS JOIN outbreak o
+  WHERE TRY_CAST(f."LAT" AS DOUBLE) IS NOT NULL
+    AND TRY_CAST(f."LONG" AS DOUBLE) IS NOT NULL
+)
+SELECT
+  *,
+  ROUND(dist_km, 2) AS dist_km_2d,
+  CASE
+    WHEN dist_km <= 5.0 THEN 'เขตโรคระบาด (<= 5 กม.)'
+    WHEN dist_km <= 10.0 THEN 'เขตเฝ้าระวัง (5-10 กม.)'
+    ELSE 'นอกเขต (> 10 กม.)'
+  END AS risk_zone
+FROM farms_utm
+WHERE dist_km <= 10.0
+ORDER BY dist_km ASC;`,
+      },
+
+      {
+        title: "2. กรองฟาร์มในรัศมี 5 กม. / 10 กม. จากตารางข้อมูลของจุดเกิดโรค",
+        desc: "คำนวณระยะทางจริง (UTM 47N) พร้อมจัดกลุ่มเขตโรคระบาด 5 กม. / เฝ้าระวัง 10 กม.",
+        code:
+`WITH outbreak_utm AS (
+  SELECT
+    "id" AS outbreak_id,
+    "name" AS outbreak_name,
+    "date" AS outbreak_date,
+    ST_Transform(ST_Point("LON", "LAT"), 'EPSG:4326', 'EPSG:32647', always_xy := TRUE) AS pt
+  FROM "Outbreak_farms"
+  WHERE "LAT" IS NOT NULL
+    AND "LON" IS NOT NULL
+),
+farms_utm AS (
+  SELECT
+    f.*,
+    ST_Transform(
+      ST_Point(TRY_CAST(f."LON" AS DOUBLE), TRY_CAST(f."LAT" AS DOUBLE)),
+      'EPSG:4326',
+      'EPSG:32647',
+      always_xy := TRUE
+    ) AS farm_pt
+  FROM "All_farms" f
+  WHERE TRY_CAST(f."LAT" AS DOUBLE) IS NOT NULL
+    AND TRY_CAST(f."LON" AS DOUBLE) IS NOT NULL
+),
+-- จับคู่ฟาร์มแต่ละแห่งกับจุดเกิดโรคที่ "ใกล้ที่สุด" เพียง 1 จุด (ฟาร์มจะได้ไม่ซ้ำแถว)
+nearest_outbreak AS (
+  SELECT
+    f.* EXCLUDE (farm_pt),
+    o.outbreak_id AS nearest_outbreak_id,
+    o.outbreak_name AS nearest_outbreak_name,
+    o.outbreak_date AS nearest_outbreak_date,
+    ST_Distance(f.farm_pt, o.pt) / 1000.0 AS dist_km
+  FROM farms_utm f
+  CROSS JOIN LATERAL (
+    SELECT
+      outbreak_id,
+      outbreak_name,
+      outbreak_date,
+      pt
+    FROM outbreak_utm
+    ORDER BY ST_Distance(f.farm_pt, pt) ASC
+    LIMIT 1
+  ) o
+),
+result_farm AS (
+  SELECT
+    *,
+    ROUND(dist_km, 2) AS dist_km_2d,
+    CASE
+      WHEN dist_km <= 5.0 THEN 'วงใน / เขตโรคระบาด (<= 5 กม.)'
+      WHEN dist_km <= 10.0 THEN 'วงนอก / เขตเฝ้าระวัง (5-10 กม.)'
+      ELSE 'นอกเขตเฝ้าระวัง (> 10 กม.)'
+    END AS risk_zone
+  FROM nearest_outbreak
+)
+SELECT *
+FROM result_farm
+-- ถ้าต้องการดูทั้งหมด (ทั้ง 5 กม., 10 กม. และนอกเขต) ให้ลบบรรทัด WHERE ด้านล่างนี้ออกครับ
+WHERE risk_zone = 'นอกเขตเฝ้าระวัง (> 10 กม.)'
+ORDER BY dist_km ASC;`,
+      },
+
+      {
+        title: "3. สร้างวง Buffer 5 กม. + รวมวงซ้อนทับ (Dissolve) + พื้นที่ ตร.กม.",
+        desc: "เหมาะสำหรับหลายจุดเกิดโรค แล้วกด Export Full เป็น .kml เปิดใน Google My Maps",
+        code:
+`-- กด Export Full เป็น .kml หรือ .geojson ได้ทันที (ต้องมีคอลัมน์ geom พิกัด EPSG:4326)
+WITH dissolved AS (
+  SELECT
+    ST_Union_Agg(
+      ST_Buffer(
+        ST_Transform(ST_Point(TRY_CAST("LONG" AS DOUBLE), TRY_CAST("LAT" AS DOUBLE)), 'EPSG:4326', 'EPSG:32647', always_xy := true),
+        5000
+      )
+    ) AS geom_utm
+  FROM "จุดเกิดโรค"
+)
+SELECT
+  'รัศมี 5 กม. (Dissolved)' AS zone_name,
+  ROUND(ST_Area(geom_utm) / 1000000.0, 2) AS area_sq_km,
+  ST_Transform(geom_utm, 'EPSG:32647', 'EPSG:4326', always_xy := true) AS geom
+FROM dissolved;`,
+      },
+      {
+        title: "4. เช็กฟาร์มที่อยู่ในขอบเขต Shapefile (Point-in-Polygon)",
+        desc: "เชื่อมตารางพิกัดฟาร์มเข้ากับขอบเขตตำบล/อำเภอ/เขตพื้นที่จากไฟล์ .shp หรือ .gpkg",
+        code:
+`SELECT
+  f.*,
+  b."TAM_NAM_T" AS tambon_in_shp
+FROM "ชื่อตารางฟาร์ม" f
+JOIN "ชื่อ_view_shapefile" b
+  ON ST_Intersects(
+    b.geom,
+    ST_Point(TRY_CAST(f."LONG" AS DOUBLE), TRY_CAST(f."LAT" AS DOUBLE))
+  )
+WHERE TRY_CAST(f."LAT" AS DOUBLE) IS NOT NULL
+  AND TRY_CAST(f."LONG" AS DOUBLE) IS NOT NULL;`,
+      },
+      {
+        title: "5. อ่านไฟล์ Shapefile ภาษาไทย (WINDOWS-874)",
+        desc: "แก้ปัญหาอ่านไฟล์ .shp รุ่นเก่าแล้วชื่อตำบล/หมู่บ้านภาษาไทยเป็นตัวต่างดาว",
+        code:
+`CREATE OR REPLACE VIEW boundary_th AS
+SELECT *
+FROM ST_Read(
+  'C:/path/to/boundary.shp',
+  open_options = ['ENCODING=WINDOWS-874']
+);`,
+      },
+      {
+        title: "6. แปลงตารางพิกัด LAT/LONG เป็นจุด (Point) เพื่อ Export KML/GeoJSON",
+        desc: "สร้างคอลัมน์ geom แล้วกด Export Full เลือกนามสกุล .kml หรือ .geojson",
+        code:
+`SELECT
+  "ชื่อฟาร์ม" AS Name,
+  "ตำบล",
+  ST_Point(TRY_CAST("LONG" AS DOUBLE), TRY_CAST("LAT" AS DOUBLE)) AS geom
+FROM "ชื่อตารางฟาร์ม"
+WHERE TRY_CAST("LAT" AS DOUBLE) IS NOT NULL
+  AND TRY_CAST("LONG" AS DOUBLE) IS NOT NULL;`,
+      },
+      {
+        title: "7. Export เป็นไฟล์ KML / GeoJSON ด้วยคำสั่ง COPY โดยตรง",
+        desc: "ส่งออกแผนที่ลงดิสก์โดยตรงผ่าน GDAL Driver",
+        code:
+`COPY (
+  SELECT
+    "ชื่อฟาร์ม" AS Name,
+    ST_Point(TRY_CAST("LONG" AS DOUBLE), TRY_CAST("LAT" AS DOUBLE)) AS geom
+  FROM "ชื่อตารางฟาร์ม"
+  WHERE TRY_CAST("LAT" AS DOUBLE) IS NOT NULL
+)
+TO 'C:/output/farms.kml'
+WITH (FORMAT GDAL, DRIVER 'KML');`,
+      },
+    ];
+
+    function renderHelperMenus() {
+      csvHelperMenu.innerHTML = CSV_SNIPPETS.map(
+        (s, i) => `
+          <div class="helper-item" data-csv-idx="${i}">
+            <span class="helper-code">${escapeHtml(s.title)}</span>
+            <span class="helper-desc">${escapeHtml(s.desc)}</span>
+          </div>`
+      ).join("");
+
+      gisHelperMenu.innerHTML = GIS_SNIPPETS.map(
+        (s, i) => `
+          <div class="helper-item" data-gis-idx="${i}">
+            <span class="helper-code gis">${escapeHtml(s.title)}</span>
+            <span class="helper-desc">${escapeHtml(s.desc)}</span>
+          </div>`
+      ).join("");
+    }
+
+    // --- Tabs State (Persisted in localStorage) ---
+    let tabs = [];
+    let activeTabId = "";
+
+    function loadTabs() {
+      try {
+        const raw = JSON.parse(localStorage.getItem("duck_ui_tabs_v1") || "null");
+        if (raw && Array.isArray(raw.tabs) && raw.tabs.length > 0) {
+          tabs = raw.tabs;
+          activeTabId = raw.activeTabId || tabs[0].id;
+          if (!tabs.some(t => t.id === activeTabId)) activeTabId = tabs[0].id;
+          return;
+        }
+      } catch {}
+      tabs = [{ id: "t1", title: "Query 1", sql: DEFAULT_SQL }];
+      activeTabId = "t1";
+    }
+
+    function saveTabs() {
+      localStorage.setItem("duck_ui_tabs_v1", JSON.stringify({ tabs, activeTabId }));
+    }
+
+    function getActiveTab() {
+      return tabs.find(t => t.id === activeTabId) || tabs[0];
+    }
+
+    function renderTabs() {
+      tabsContainer.innerHTML = tabs
+        .map(t => `
+          <div class="q-tab ${t.id === activeTabId ? "active" : ""}" data-tab-id="${t.id}" title="${escapeHtml(t.title)}">
+            <span>${escapeHtml(t.title)}</span>
+            ${tabs.length > 1 ? `<span class="q-tab-close" data-close-id="${t.id}" title="ปิดแท็บ">✕</span>` : ""}
+          </div>`)
+        .join("");
+    }
+
+    function switchTab(id) {
+      const target = tabs.find(t => t.id === id);
+      if (!target) return;
+      activeTabId = target.id;
+      sqlInput.value = target.sql;
+      sqlInput.scrollTop = 0;
+      sqlInput.scrollLeft = 0;
+      saveTabs();
+      renderTabs();
+      syncHighlight();
+      updateRunButtonLabel();
+    }
+
+    function addNewTab(initialSql = "", customTitle = "") {
+      const id = "t_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+      const nextNum = tabs.length + 1;
+      const title = customTitle || `Query ${nextNum}`;
+      tabs.push({ id, title, sql: initialSql });
+      switchTab(id);
+      sqlInput.focus();
+    }
+
+    function closeTab(id) {
+      if (tabs.length <= 1) return;
+      const idx = tabs.findIndex(t => t.id === id);
+      if (idx === -1) return;
+      tabs.splice(idx, 1);
+      if (activeTabId === id) {
+        const next = tabs[Math.max(0, idx - 1)];
+        switchTab(next.id);
+      } else {
+        saveTabs();
+        renderTabs();
+      }
+    }
+
+    function setEditorSql(newSql) {
+      sqlInput.value = newSql;
+      const active = getActiveTab();
+      if (active) active.sql = newSql;
+      saveTabs();
+      syncHighlight();
+      updateRunButtonLabel();
+    }
+
+    tabsContainer.addEventListener("click", (e) => {
+      const closeBtn = e.target.closest("[data-close-id]");
+      if (closeBtn) {
+        e.stopPropagation();
+        closeTab(closeBtn.dataset.closeId);
+        return;
+      }
+      const tabEl = e.target.closest("[data-tab-id]");
+      if (tabEl) {
+        switchTab(tabEl.dataset.tabId);
+      }
+    });
+
+    btnAddTab.addEventListener("click", () => addNewTab(""));
+
+    // --- History State ---
+    let historyItems = [];
+
+    function loadHistory() {
+      try {
+        const raw = JSON.parse(localStorage.getItem("duck_ui_history_v1") || "[]");
+        if (Array.isArray(raw)) historyItems = raw;
+      } catch {
+        historyItems = [];
+      }
+      renderHistory();
+    }
+
+    function pushHistory(sql, rowCount, elapsedMs) {
+      const trimmed = sql.trim();
+      if (!trimmed) return;
+      if (historyItems.length > 0 && historyItems[0].sql === trimmed) {
+        historyItems[0].time = new Date().toLocaleTimeString("th-TH", { hour12: false });
+        historyItems[0].rows = rowCount;
+        historyItems[0].ms = elapsedMs;
+      } else {
+        historyItems.unshift({
+          sql: trimmed,
+          time: new Date().toLocaleTimeString("th-TH", { hour12: false }),
+          rows: rowCount,
+          ms: elapsedMs,
+        });
+        if (historyItems.length > 50) historyItems.length = 50;
+      }
+      localStorage.setItem("duck_ui_history_v1", JSON.stringify(historyItems));
+      renderHistory();
+    }
+
+    function renderHistory() {
+      if (historyItems.length === 0) {
+        historyList.innerHTML = `<div class="schema-empty">ยังไม่มีประวัติการรัน Query</div>`;
+        return;
+      }
+      historyList.innerHTML = historyItems
+        .map((item, i) => `
+          <div class="history-item" data-hidx="${i}">
+            <div class="history-meta">
+              <span>${escapeHtml(item.time)} • ${item.rows.toLocaleString()} แถว • ${item.ms} ms</span>
+              <button data-hnewtab="${i}" style="padding:1px 6px; font-size:11px;" title="เปิดในแท็บใหม่">+ แท็บ</button>
+            </div>
+            <div class="history-sql">${escapeHtml(item.sql)}</div>
+          </div>`)
+        .join("");
+    }
+
+    btnHistory.addEventListener("click", () => historyDrawer.classList.toggle("open"));
+    btnCloseHistory.addEventListener("click", () => historyDrawer.classList.remove("open"));
+    btnClearHistory.addEventListener("click", () => {
+      if (!confirm("ต้องการล้างประวัติ Query ทั้งหมดใช่ไหม?")) return;
+      historyItems = [];
+      localStorage.removeItem("duck_ui_history_v1");
+      renderHistory();
+    });
+    historyList.addEventListener("click", (e) => {
+      const newTabBtn = e.target.closest("[data-hnewtab]");
+      if (newTabBtn) {
+        e.stopPropagation();
+        const item = historyItems[Number(newTabBtn.dataset.hnewtab)];
+        if (item) addNewTab(item.sql);
+        historyDrawer.classList.remove("open");
+        return;
+      }
+      const card = e.target.closest("[data-hidx]");
+      if (card) {
+        const item = historyItems[Number(card.dataset.hidx)];
+        if (item) {
+          setEditorSql(item.sql);
+          sqlInput.focus();
+        }
+        historyDrawer.classList.remove("open");
+      }
+    });
+
+    // --- SQL Keywords & Functions (Full DuckDB + Spatial Dialect) ---
+    const SQL_KEYWORDS = [
+      "SELECT", "FROM", "WHERE", "AS", "AND", "OR", "NOT", "IN", "IS", "NULL",
+      "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "FULL", "CROSS", "NATURAL", "ON", "USING",
+      "GROUP", "BY", "HAVING", "ORDER", "ASC", "DESC", "LIMIT", "OFFSET", "NULLS", "FIRST", "LAST",
+      "DISTINCT", "ALL", "UNION", "INTERSECT", "EXCEPT", "CASE", "WHEN", "THEN", "ELSE", "END",
+      "CREATE", "REPLACE", "TABLE", "VIEW", "TEMP", "TEMPORARY", "DROP", "ALTER", "CASCADE", "IF", "EXISTS",
+      "INSERT", "INTO", "VALUES", "VALUE", "UPDATE", "SET", "DELETE", "WITH", "RECURSIVE", "BETWEEN", "LIKE", "CAST",
+      "TRUE", "FALSE", "OVER", "PARTITION", "WINDOW", "ROWS", "RANGE", "GROUPS", "UNBOUNDED", "PRECEDING", "FOLLOWING", "CURRENT", "ROW",
+
+      "EXCLUDE", "RENAME", "NAME", "QUALIFY", "FILTER", "ILIKE", "GLOB", "SIMILAR", "TRY_CAST",
+      "ASOF", "POSITIONAL", "SEMI", "ANTI", "LATERAL",
+      "PIVOT", "UNPIVOT", "PIVOT_WIDER", "PIVOT_LONGER",
+      "SAMPLE", "TABLESAMPLE", "RESERVOIR", "BERNOULLI", "SYSTEM", "REPEATABLE", "PERCENT",
+      "GROUPING", "SETS", "CUBE", "ROLLUP", "RESPECT", "IGNORE",
+
+      "SUMMARIZE", "DESCRIBE", "SHOW", "TABLES", "DATABASES", "SCHEMAS", "PRAGMA", "EXPLAIN", "ANALYZE",
+      "ATTACH", "DETACH", "USE", "CHECKPOINT", "FORCE", "VACUUM", "CALL", "INSTALL", "LOAD",
+      "MACRO", "SECRET", "PERSISTENT", "EXPORT", "IMPORT", "DATABASE", "MEMORY", "RESET", "GLOBAL", "LOCAL",
+
+      "COPY", "TO", "FORMAT", "HEADER", "DELIMITER", "CSV", "PARQUET", "JSON", "NDJSON",
+      "GDAL", "DRIVER", "LAYER_CREATION_OPTIONS", "SRS",
+      "COMPRESSION", "COMPRESSION_LEVEL", "ZSTD", "SNAPPY", "GZIP", "UNCOMPRESSED",
+      "ROW_GROUP_SIZE", "PARTITION_BY", "OVERWRITE_OR_IGNORE", "OVERWRITE", "APPEND",
+      "PER_THREAD_OUTPUT", "FILE_SIZE_BYTES", "RETURN_FILES", "WRITE_PARTITION_COLUMNS",
+
+      "VARCHAR", "TEXT", "BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "INT", "BIGINT", "HUGEINT",
+      "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
+      "FLOAT", "DOUBLE", "DECIMAL", "NUMERIC", "DATE", "TIME", "TIMESTAMP", "TIMESTAMPTZ", "INTERVAL",
+      "BLOB", "UUID", "BIT", "STRUCT", "LIST", "MAP", "ENUM", "GEOMETRY", "BOX_2D", "POINT_2D"
+    ];
+    const SQL_KW_SET = new Set(SQL_KEYWORDS);
+
+    const SQL_FUNCTIONS = [
+      // Column Expressions & File Readers
+      "COLUMNS", "read_csv", "read_csv_auto", "read_parquet", "read_json", "read_json_auto",
+      "read_ndjson", "read_text", "read_blob", "sniff_csv", "glob",
+      "parquet_metadata", "parquet_schema", "parquet_file_metadata", "parquet_kv_metadata",
+
+      // Common Reader Named Parameters
+      "union_by_name", "filename", "hive_partitioning", "all_varchar", "ignore_errors",
+      "skip", "delim", "quote", "escape", "auto_detect", "sample_size", "nullstr",
+      "dateformat", "timestampformat", "open_options", "always_xy",
+
+      // Spatial / GIS Functions
+      "ST_Read", "ST_ReadOSM", "ST_Drivers",
+      "ST_Point", "ST_Point2D", "ST_MakeLine", "ST_MakePolygon", "ST_MakeEnvelope",
+      "ST_GeomFromText", "ST_GeomFromWKB", "ST_GeomFromGeoJSON", "ST_GeomFromHEXWKB",
+      "ST_AsText", "ST_AsWKT", "ST_AsWKB", "ST_AsHEXWKB", "ST_AsGeoJSON",
+      "ST_Transform", "ST_FlipCoordinates", "ST_CRS", "ST_SetCRS",
+      "ST_Buffer", "ST_Area", "ST_Area_Spheroid", "ST_Length", "ST_Length_Spheroid", "ST_Perimeter",
+      "ST_Distance", "ST_Distance_Spheroid", "ST_Distance_Sphere", "ST_DWithin", "ST_DWithin_Spheroid",
+      "ST_Intersects", "ST_Intersects_Extent", "ST_Contains", "ST_Within", "ST_Covers", "ST_CoveredBy",
+      "ST_Touches", "ST_Crosses", "ST_Overlaps", "ST_Disjoint", "ST_Equals",
+      "ST_Union", "ST_Union_Agg", "ST_Intersection", "ST_Difference", "ST_SymDifference",
+      "ST_Centroid", "ST_Envelope", "ST_Extent", "ST_Extent_Agg", "ST_ConvexHull", "ST_Simplify", "ST_SimplifyPreserveTopology",
+      "ST_X", "ST_Y", "ST_XMin", "ST_XMax", "ST_YMin", "ST_YMax",
+      "ST_IsValid", "ST_MakeValid", "ST_IsEmpty", "ST_GeometryType", "ST_NPoints", "ST_NGeometries", "ST_Dump", "ST_CollectionExtract",
+
+      // System & Introspection
+      "duckdb_tables", "duckdb_views", "duckdb_columns", "duckdb_databases", "duckdb_extensions",
+      "duckdb_functions", "duckdb_keywords", "duckdb_settings", "duckdb_memory", "duckdb_temporary_files",
+      "version", "current_setting", "current_database", "typeof", "alias",
+
+      // Aggregates
+      "COUNT", "SUM", "AVG", "MIN", "MAX", "MEDIAN", "MODE",
+      "arg_min", "arg_max", "arg_min_null", "arg_max_null", "min_by", "max_by",
+      "any_value", "first", "last", "quantile", "quantile_cont", "quantile_disc",
+      "approx_count_distinct", "approx_quantile", "histogram",
+      "list", "array_agg", "string_agg", "bool_and", "bool_or", "fsum", "product",
+      "stddev", "stddev_pop", "stddev_samp", "variance", "corr",
+
+      // List, Struct, Map & JSON
+      "unnest", "flatten", "len", "range", "generate_series",
+      "list_sum", "list_avg", "list_min", "list_max", "list_median", "list_count", "list_product",
+      "list_transform", "list_filter", "list_reduce", "list_sort", "list_reverse", "list_distinct", "list_unique",
+      "list_contains", "list_position", "list_extract", "list_slice", "list_concat", "list_append", "list_prepend",
+      "list_has_any", "list_has_all", "list_intersect", "list_zip", "list_aggregate", "list_value",
+      "struct_pack", "struct_extract", "struct_insert",
+      "map", "map_from_entries", "map_keys", "map_values", "map_extract", "element_at",
+      "to_json", "json_extract", "json_extract_string", "json_structure",
+
+      // Date & Time Functions / Parts
+      "EXTRACT", "YEAR", "MONTH", "DAY", "QUARTER", "WEEK", "ISODOW", "ISOYEAR", "YEARWEEK",
+      "HOUR", "MINUTE", "SECOND", "MILLISECOND", "MICROSECOND",
+      "DAYOFWEEK", "DAYOFYEAR", "WEEKOFYEAR", "MONTHNAME", "DAYNAME",
+      "NOW", "TODAY", "CURRENT_DATE", "CURRENT_TIMESTAMP",
+      "DATE_TRUNC", "DATE_PART", "DATE_DIFF", "DATE_ADD", "DATE_SUB",
+      "time_bucket", "last_day", "make_date", "make_timestamp", "epoch", "epoch_ms", "to_timestamp", "age",
+      "STRFTIME", "STRPTIME", "try_strptime",
+
+      // String, Regex, Math & Window
+      "COALESCE", "NULLIF", "IFNULL", "IF", "GREATEST", "LEAST", "ROUND", "ABS", "FLOOR", "CEIL",
+      "isnan", "isinf", "isfinite", "bar", "hash", "md5", "sha256", "uuid", "gen_random_uuid",
+      "LOWER", "UPPER", "TRIM", "LTRIM", "RTRIM", "LENGTH", "SUBSTRING", "REPLACE", "CONCAT", "CONCAT_WS",
+      "string_split", "split_part", "printf", "format", "strip_accents", "levenshtein", "jaro_winkler_similarity",
+      "regexp_matches", "regexp_full_match", "regexp_extract", "regexp_extract_all", "regexp_replace", "regexp_split_to_array",
+      "ROW_NUMBER", "RANK", "DENSE_RANK", "NTILE", "LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE"
+    ];
+    const SQL_FN_SET = new Set(SQL_FUNCTIONS.map(f => f.toUpperCase()));
+
+    function escapeHtml(str) {
+      return str
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function quoteIdentIfNeeded(name) {
+      return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
+        ? name
+        : `"${name.replaceAll('"', '""')}"`;
+    }
+
+    function setStatus(msg, mode = "") {
+      statusBar.textContent = msg;
+      statusBar.className = mode ? `status-text ${mode}` : "status-text";
+    }
+
+    // --- Spatial Pill Status ---
+    function updateSpatialPill(loaded, installPath) {
+      spatialLoaded = !!loaded;
+      spatialInstallPath = installPath || null;
+      if (spatialLoaded) {
+        spatialPill.textContent = "Spatial: Ready";
+        spatialPill.className = "pill-btn spatial-ready";
+        spatialPill.title = spatialInstallPath
+          ? `Spatial Extension พร้อมใช้งาน (${spatialInstallPath}) — คลิกเพื่อดูตำแหน่งไฟล์สำหรับพกพาแบบ Offline`
+          : "Spatial Extension พร้อมใช้งาน";
+      } else {
+        spatialPill.textContent = "Load Spatial";
+        spatialPill.className = "pill-btn spatial-off";
+        spatialPill.title = "คลิกเพื่อติดตั้งและโหลด DuckDB Spatial Extension (งานแผนที่ GIS)";
+      }
+    }
+
+    spatialPill.addEventListener("click", async () => {
+      if (spatialLoaded) {
+        const msg = spatialInstallPath
+          ? `Spatial พร้อมใช้งาน • ตำแหน่งไฟล์แคช: ${spatialInstallPath} (ก๊อปปี้ไฟล์นี้ไปวางในโฟลเดอร์ extensions/ ข้าง duck_ui.exe เพื่อใช้งาน Offline บนเครื่องอื่นได้)`
+          : "Spatial Extension พร้อมใช้งานแล้ว";
+        setStatus(msg, "ok");
+        return;
+      }
+
+      spatialPill.disabled = true;
+      spatialPill.textContent = "Loading Spatial...";
+      setStatus("กำลังโหลด/ติดตั้ง DuckDB Spatial Extension...");
+      try {
+        const res = await fetch("/api/spatial/load", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(data.error || "โหลด Spatial ไม่สำเร็จ", "error");
+          updateSpatialPill(false, spatialInstallPath);
+          return;
+        }
+        updateSpatialPill(data.loaded, data.install_path);
+        const pathInfo = data.install_path ? ` (${data.install_path})` : "";
+        setStatus(`${data.message}${pathInfo}`, "ok");
+      } catch (err) {
+        setStatus(`โหลด Spatial ล้มเหลว: ${err.message}`, "error");
+        updateSpatialPill(false, spatialInstallPath);
+      } finally {
+        spatialPill.disabled = false;
+      }
+    });
+
+    // --- Scroll, Line Numbers & Syntax Highlight Sync ---
+    function syncScroll() {
+      hlBackdrop.scrollTop = sqlInput.scrollTop;
+      hlBackdrop.scrollLeft = sqlInput.scrollLeft;
+      lineGutter.scrollTop = sqlInput.scrollTop;
+    }
+
+    function updateLineNumbers() {
+      const count = sqlInput.value.split("\n").length;
+      if (count !== lastLineCount) {
+        lastLineCount = count;
+        let nums = "";
+        for (let i = 1; i <= count; i++) {
+          nums += (i === 1 ? "" : "\n") + i;
+        }
+        lineGutter.textContent = nums;
+      }
+    }
+
+    const TOKEN_RE = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+
+    function highlightSql(text) {
+      let out = "";
+      let lastIdx = 0;
+      TOKEN_RE.lastIndex = 0;
+      let match;
+
+      while ((match = TOKEN_RE.exec(text)) !== null) {
+        if (match.index > lastIdx) {
+          out += escapeHtml(text.slice(lastIdx, match.index));
+        }
+        const tok = match[0];
+        const esc = escapeHtml(tok);
+
+        if (tok.startsWith("--") || tok.startsWith("/*")) {
+          out += `<span class="tok-comment">${esc}</span>`;
+        } else if (tok.startsWith("'")) {
+          out += `<span class="tok-str">${esc}</span>`;
+        } else if (tok.startsWith('"')) {
+          out += `<span class="tok-ident">${esc}</span>`;
+        } else if (/^\d/.test(tok)) {
+          out += `<span class="tok-num">${esc}</span>`;
+        } else {
+          const upper = tok.toUpperCase();
+          if (SQL_KW_SET.has(upper)) {
+            out += `<span class="tok-kw">${esc}</span>`;
+          } else if (SQL_FN_SET.has(upper)) {
+            out += `<span class="tok-fn">${esc}</span>`;
+          } else {
+            out += esc;
+          }
+        }
+        lastIdx = TOKEN_RE.lastIndex;
+      }
+
+      if (lastIdx < text.length) {
+        out += escapeHtml(text.slice(lastIdx));
+      }
+      return out + (text.endsWith("\n") ? "\u200b" : "");
+    }
+
+    function syncHighlight() {
+      hlBackdrop.innerHTML = highlightSql(sqlInput.value);
+      updateLineNumbers();
+      syncScroll();
+    }
+
+    // --- Toggle Comment (Ctrl+/) ---
+    function toggleLineComments() {
+      const val = sqlInput.value;
+      const selStart = sqlInput.selectionStart;
+      const selEnd = sqlInput.selectionEnd;
+
+      const blockStart = val.lastIndexOf("\n", Math.max(0, selStart - 1)) + 1;
+      const effectiveEnd = selEnd > selStart && val[selEnd - 1] === "\n" ? selEnd - 1 : selEnd;
+      const nextNl = val.indexOf("\n", effectiveEnd);
+      const blockEnd = nextNl === -1 ? val.length : nextNl;
+
+      const block = val.slice(blockStart, blockEnd);
+      const lines = block.split("\n");
+      const nonEmpty = lines.filter(l => l.trim().length > 0);
+      const allCommented = nonEmpty.length > 0 && nonEmpty.every(l => /^\s*--/.test(l));
+
+      const transformed = lines.map(line => {
+        if (allCommented) {
+          return line.replace(/^(\s*)--\s?/, "$1");
+        }
+        return line.length === 0 && lines.length > 1 ? line : `-- ${line}`;
+      });
+
+      const replaced = transformed.join("\n");
+      const nextVal = val.slice(0, blockStart) + replaced + val.slice(blockEnd);
+      setEditorSql(nextVal);
+
+      if (selStart === selEnd && lines.length === 1) {
+        const delta = replaced.length - block.length;
+        const pos = Math.max(blockStart, selStart + delta);
+        sqlInput.selectionStart = sqlInput.selectionEnd = pos;
+      } else {
+        sqlInput.selectionStart = blockStart;
+        sqlInput.selectionEnd = blockStart + replaced.length;
+      }
+      sqlInput.focus();
+      syncScroll();
+    }
+
+    // --- Offline SQL Formatter ---
+    function formatSqlText(input) {
+      const re = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|::|:=|->>|->|<=|>=|<>|!=|\|\||=|[()\[\],;.]|\s+|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|[A-Za-z_\u0E00-\u0E7F][A-Za-z0-9_\u0E00-\u0E7F]*|[^\s()\[\],;.=]+)/g;
+      const rawTokens = [];
+      let m;
+      while ((m = re.exec(input)) !== null) {
+        const t = m[0];
+        if (/^\s+$/.test(t)) continue;
+        if (t.startsWith("--")) {
+          rawTokens.push({ type: "line_comment", text: t });
+        } else if (t.startsWith("/*")) {
+          rawTokens.push({ type: "block_comment", text: t });
+        } else if (t.startsWith("'") || t.startsWith('"')) {
+          rawTokens.push({ type: "literal", text: t });
+        } else if (
+          t === "(" || t === ")" || t === "[" || t === "]" ||
+          t === "," || t === ";" || t === "." || t === "::"
+        ) {
+          rawTokens.push({ type: "punct", text: t });
+        } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t) && SQL_KW_SET.has(t.toUpperCase())) {
+          rawTokens.push({ type: "kw", text: t.toUpperCase() });
+        } else {
+          rawTokens.push({ type: "word", text: t });
+        }
+      }
+
+      const pairMeta = new Map();
+      const openStack = [];
+      for (let i = 0; i < rawTokens.length; i++) {
+        const tok = rawTokens[i];
+        if (tok.type === "punct" && (tok.text === "(" || tok.text === "[")) {
+          openStack.push({ idx: i, kind: tok.text, directCommas: 0, innerLen: 0 });
+        } else if (tok.type === "punct" && (tok.text === ")" || tok.text === "]")) {
+          const expected = tok.text === ")" ? "(" : "[";
+          if (openStack.length > 0 && openStack[openStack.length - 1].kind === expected) {
+            const top = openStack.pop();
+            const nextTok = rawTokens[top.idx + 1];
+            const isSubquery =
+              top.kind === "(" &&
+              nextTok &&
+              nextTok.type === "kw" &&
+              (nextTok.text === "SELECT" || nextTok.text === "WITH" || nextTok.text === "FROM" || nextTok.text === "VALUES");
+
+            const multiline = isSubquery
+              ? true
+              : top.kind === "["
+                ? top.directCommas >= 1 && (top.innerLen > 60 || top.directCommas >= 3)
+                : top.directCommas >= 2 && top.innerLen > 70;
+
+            pairMeta.set(top.idx, { closeIdx: i, multiline, isSubquery });
+            if (openStack.length > 0) {
+              openStack[openStack.length - 1].innerLen += top.innerLen + 2;
+            }
+          }
+        } else if (openStack.length > 0) {
+          const top = openStack[openStack.length - 1];
+          if (tok.type === "punct" && tok.text === ",") {
+            top.directCommas++;
+          }
+          top.innerLen += tok.text.length + 1;
+        }
+      }
+
+      const MAJOR_SINGLE = new Set([
+        "SELECT", "FROM", "WHERE", "HAVING", "LIMIT", "OFFSET", "QUALIFY", "WINDOW",
+        "JOIN", "UNION", "INTERSECT", "EXCEPT", "VALUES", "SET",
+        "PIVOT", "UNPIVOT", "PIVOT_WIDER", "PIVOT_LONGER", "TABLESAMPLE",
+        "SUMMARIZE", "DESCRIBE", "COPY", "WITH"
+      ]);
+      const PIVOT_CLAUSES = new Set(["PIVOT", "UNPIVOT", "PIVOT_WIDER", "PIVOT_LONGER"]);
+      const JOIN_PREFIX = new Set([
+        "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "NATURAL", "ASOF", "POSITIONAL", "SEMI", "ANTI"
+      ]);
+      const SPACE_BEFORE_PAREN_KW = new Set([
+        "IN", "ON", "AS", "AND", "OR", "NOT", "WHERE", "HAVING", "USING", "VALUES", "OVER",
+        "EXCLUDE", "RENAME", "COPY", "PARTITION_BY", "EXISTS", "FROM", "JOIN", "WHEN", "THEN",
+        "ELSE", "CASE", "TO", "SET", "WITH", "SELECT", "DISTINCT"
+      ]);
+
+      const INDENT_UNIT = "  ";
+      const indentStr = (n) => INDENT_UNIT.repeat(Math.max(0, n));
+      const currentLineIndentLevel = (text) => {
+        const lastNl = text.lastIndexOf("\n");
+        const line = lastNl === -1 ? text : text.slice(lastNl + 1);
+        const leadSpaces = line.match(/^ */)[0].length;
+        return Math.floor(leadSpaces / INDENT_UNIT.length);
+      };
+
+      const scopes = [{
+        kind: "root",
+        baseIndent: 0,
+        closeIndent: 0,
+        itemIndent: 1,
+        multiline: true,
+        isSubquery: true,
+        clause: "",
+        afterBetween: false,
+      }];
+
+      let out = "";
+      const curScope = () => scopes[scopes.length - 1];
+
+      for (let i = 0; i < rawTokens.length; i++) {
+        const cur = rawTokens[i];
+        const prev = i > 0 ? rawTokens[i - 1] : null;
+        const prev2 = i > 1 ? rawTokens[i - 2] : null;
+        const next = i + 1 < rawTokens.length ? rawTokens[i + 1] : null;
+        const scope = curScope();
+
+        if (cur.type === "punct" && cur.text === ";") {
+          out = out.trimEnd() + ";\n\n";
+          scope.clause = "";
+          scope.afterBetween = false;
+          continue;
+        }
+
+        if (cur.type === "punct" && (cur.text === "." || cur.text === "::")) {
+          out = out.trimEnd() + cur.text;
+          continue;
+        }
+
+        if (cur.type === "line_comment") {
+          if (out && !out.endsWith("\n")) out += " ";
+          out += cur.text + "\n" + indentStr(scope.clause === "SELECT" ? scope.baseIndent + 1 : scope.baseIndent);
+          continue;
+        }
+
+        if (cur.type === "punct" && (cur.text === "(" || cur.text === "[")) {
+          const meta = pairMeta.get(i) || { multiline: false, isSubquery: false };
+          const isModifierReplace =
+            prev && prev.type === "kw" && prev.text === "REPLACE" &&
+            prev2 && (prev2.text === "*" || prev2.text === ")");
+
+          const needSpace =
+            cur.text === "("
+              ? (prev && prev.type === "kw" && (SPACE_BEFORE_PAREN_KW.has(prev.text) || isModifierReplace)) ||
+                (prev && prev.type === "literal" && prev.text.startsWith("'"))
+              : prev && prev.type === "kw";
+
+          const noSpaceBefore =
+            !out || out.endsWith("\n") || out.endsWith(" ") || out.endsWith("(") || out.endsWith("[");
+          out += (!noSpaceBefore && needSpace ? " " : "") + cur.text;
+
+          const activeLineIndent = currentLineIndentLevel(out);
+
+          if (meta.multiline) {
+            const newBase = meta.isSubquery ? activeLineIndent + 1 : activeLineIndent;
+            const newItem = meta.isSubquery ? newBase + 1 : activeLineIndent + 1;
+            scopes.push({
+              kind: cur.text,
+              baseIndent: newBase,
+              closeIndent: activeLineIndent,
+              itemIndent: newItem,
+              multiline: true,
+              isSubquery: meta.isSubquery,
+              clause: "",
+              afterBetween: false,
+            });
+            out += "\n" + indentStr(meta.isSubquery ? newBase : newItem);
+          } else {
+            scopes.push({
+              kind: cur.text,
+              baseIndent: activeLineIndent,
+              closeIndent: activeLineIndent,
+              itemIndent: activeLineIndent,
+              multiline: false,
+              isSubquery: false,
+              clause: "",
+              afterBetween: false,
+            });
+          }
+          continue;
+        }
+
+        if (cur.type === "punct" && (cur.text === ")" || cur.text === "]")) {
+          const expected = cur.text === ")" ? "(" : "[";
+          if (scopes.length > 1 && scope.kind === expected) {
+            const popped = scopes.pop();
+            if (popped.multiline) {
+              out = out.trimEnd() + "\n" + indentStr(popped.closeIndent) + cur.text;
+            } else {
+              out = out.trimEnd() + cur.text;
+            }
+          } else {
+            out = out.trimEnd() + cur.text;
+          }
+          continue;
+        }
+
+        if (cur.type === "punct" && cur.text === ",") {
+          if (scope.isSubquery) {
+            const nextIndent = scope.clause === "WITH" ? scope.baseIndent : scope.baseIndent + 1;
+            out = out.trimEnd() + ",\n" + indentStr(nextIndent);
+          } else if (scope.multiline) {
+            out = out.trimEnd() + ",\n" + indentStr(scope.itemIndent);
+          } else {
+            out = out.trimEnd() + ", ";
+          }
+          continue;
+        }
+
+        if (scope.isSubquery && cur.type === "kw") {
+          const t = cur.text;
+
+          if (t === "BETWEEN") {
+            scope.afterBetween = true;
+          }
+
+          if (t === "FROM" && prev && prev.type === "kw" && (prev.text === "SUMMARIZE" || prev.text === "DESCRIBE")) {
+            out += " FROM";
+            continue;
+          }
+
+          if (t === "TO" && scope.clause === "COPY") {
+            out = out.trimEnd() + "\n" + indentStr(scope.baseIndent) + "TO";
+            continue;
+          }
+
+          if ((t === "ON" || t === "USING" || t === "INTO") && PIVOT_CLAUSES.has(scope.clause)) {
+            out = out.trimEnd() + "\n" + indentStr(scope.baseIndent) + t;
+            continue;
+          }
+
+          if (t === "USING" && next && next.type === "kw" && next.text === "SAMPLE") {
+            scope.clause = "SAMPLE";
+            if (out.trim().length > 0 && !out.endsWith("\n")) {
+              out = out.trimEnd() + "\n" + indentStr(scope.baseIndent);
+            }
+            out += t;
+            continue;
+          }
+
+          if ((t === "GROUP" || t === "ORDER") && next && next.type === "kw" && next.text === "BY") {
+            scope.clause = t + " BY";
+            if (out.trim().length > 0 && !out.endsWith("\n")) {
+              out = out.trimEnd() + "\n" + indentStr(scope.baseIndent);
+            }
+            out += t;
+            continue;
+          }
+
+          if (JOIN_PREFIX.has(t) && next && next.type === "kw" && (next.text === "JOIN" || next.text === "OUTER")) {
+            scope.clause = "JOIN";
+            if (out.trim().length > 0 && !out.endsWith("\n")) {
+              out = out.trimEnd() + "\n" + indentStr(scope.baseIndent);
+            }
+            out += t;
+            continue;
+          }
+
+          if (t === "ON" && scope.clause === "JOIN") {
+            out = out.trimEnd() + "\n" + indentStr(scope.baseIndent + 1) + "ON";
+            continue;
+          }
+
+          if (
+            (t === "AND" || t === "OR") &&
+            (scope.clause === "WHERE" || scope.clause === "HAVING" || scope.clause === "JOIN" || scope.clause === "QUALIFY")
+          ) {
+            if (t === "AND" && scope.afterBetween) {
+              scope.afterBetween = false;
+            } else {
+              out = out.trimEnd() + "\n" + indentStr(scope.baseIndent + 1) + t;
+              continue;
+            }
+          }
+
+          if (t === "SELECT") {
+            scope.clause = "SELECT";
+            scope.afterBetween = false;
+            if (out.trim().length > 0 && !out.endsWith("\n")) {
+              out = out.trimEnd() + "\n" + indentStr(scope.baseIndent);
+            }
+            out += "SELECT";
+            if (!(next && next.type === "kw" && (next.text === "DISTINCT" || next.text === "ALL"))) {
+              out += "\n" + indentStr(scope.baseIndent + 1);
+            }
+            continue;
+          }
+
+          if ((t === "DISTINCT" || t === "ALL") && prev && prev.type === "kw" && prev.text === "SELECT") {
+            out += " " + t;
+            if (!(next && next.type === "kw" && next.text === "ON")) {
+              out += "\n" + indentStr(scope.baseIndent + 1);
+            }
+            continue;
+          }
+
+          if (MAJOR_SINGLE.has(t)) {
+            const isSecondOfJoin =
+              t === "JOIN" &&
+              prev &&
+              prev.type === "kw" &&
+              (JOIN_PREFIX.has(prev.text) || prev.text === "OUTER");
+            if (!isSecondOfJoin) {
+              scope.clause = t;
+              scope.afterBetween = false;
+              if (out.trim().length > 0 && !out.endsWith("\n")) {
+                out = out.trimEnd() + "\n" + indentStr(scope.baseIndent);
+              }
+              out += t;
+              continue;
+            }
+          }
+        }
+
+        const attachTight =
+          !out ||
+          out.endsWith("\n") ||
+          out.endsWith(" ") ||
+          out.endsWith("(") ||
+          out.endsWith("[") ||
+          out.endsWith(".") ||
+          out.endsWith("::");
+        out += (attachTight ? "" : " ") + cur.text;
+      }
+
+      return out.trim();
+    }
+
+    function formatCurrentSql() {
+      if (!sqlInput.value.trim()) return;
+      const formatted = formatSqlText(sqlInput.value);
+      setEditorSql(formatted);
+      sqlInput.focus();
+    }
+
+    btnFormat.addEventListener("click", formatCurrentSql);
+
+    // --- Open / Save .sql ---
+    async function openSqlFile() {
+      try {
+        const res = await fetch("/api/sql/open", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`เปิดไฟล์ SQL ไม่สำเร็จ: ${data.error}`, "error");
+          return;
+        }
+        if (data.cancelled) return;
+
+        const active = getActiveTab();
+        if (active && active.sql.trim() === "") {
+          active.title = data.filename || active.title;
+          setEditorSql(data.content || "");
+          renderTabs();
+        } else {
+          addNewTab(data.content || "", data.filename || "query.sql");
+        }
+        setStatus(`เปิดไฟล์ SQL แล้ว: ${data.path}`, "ok");
+      } catch (err) {
+        setStatus(`เปิดไฟล์ SQL ล้มเหลว: ${err.message}`, "error");
+      }
+    }
+
+    async function saveSqlFile() {
+      const active = getActiveTab();
+      const suggested = active ? active.title : "query.sql";
+      try {
+        const res = await fetch("/api/sql/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: sqlInput.value, suggested_name: suggested }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`บันทึกไฟล์ SQL ไม่สำเร็จ: ${data.error}`, "error");
+          return;
+        }
+        if (data.cancelled) return;
+
+        if (active && data.filename) {
+          active.title = data.filename;
+          saveTabs();
+          renderTabs();
+        }
+        setStatus(`บันทึกไฟล์ SQL แล้ว: ${data.path}`, "ok");
+      } catch (err) {
+        setStatus(`บันทึกไฟล์ SQL ล้มเหลว: ${err.message}`, "error");
+      }
+    }
+
+    btnOpenSql.addEventListener("click", openSqlFile);
+    btnSaveSql.addEventListener("click", saveSqlFile);
+
+    // --- Dropdown Menus (CSV Helper & GIS Helper) ---
+    btnCsvHelper.addEventListener("click", (e) => {
+      e.stopPropagation();
+      gisHelperMenu.classList.remove("open");
+      csvHelperMenu.classList.toggle("open");
+    });
+    btnGisHelper.addEventListener("click", (e) => {
+      e.stopPropagation();
+      csvHelperMenu.classList.remove("open");
+      gisHelperMenu.classList.toggle("open");
+    });
+    csvHelperMenu.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-csv-idx]");
+      if (!item) return;
+      const snippet = CSV_SNIPPETS[Number(item.dataset.csvIdx)];
+      if (snippet) insertAtCursor(snippet.code);
+      csvHelperMenu.classList.remove("open");
+    });
+    gisHelperMenu.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-gis-idx]");
+      if (!item) return;
+      const snippet = GIS_SNIPPETS[Number(item.dataset.gisIdx)];
+      if (snippet) insertAtCursor(snippet.code);
+      gisHelperMenu.classList.remove("open");
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".editor-tools")) {
+        csvHelperMenu.classList.remove("open");
+        gisHelperMenu.classList.remove("open");
+      }
+    });
+
+    // --- Font Size ---
+    function applyFontSize(size) {
+      fontSize = Math.max(11, Math.min(28, size));
+      localStorage.setItem("duck_ui_font_size", String(fontSize));
+      document.documentElement.style.setProperty("--editor-font", `${fontSize}px`);
+      document.documentElement.style.setProperty("--table-font", `${Math.max(11, fontSize - 1)}px`);
+      fontSizeLabel.textContent = `${fontSize}px`;
+      syncScroll();
+    }
+    applyFontSize(fontSize);
+    btnFontDown.addEventListener("click", () => applyFontSize(fontSize - 1));
+    btnFontUp.addEventListener("click", () => applyFontSize(fontSize + 1));
+
+    // --- Selection-aware SQL helper ---
+    function getEffectiveSql() {
+      const start = sqlInput.selectionStart;
+      const end = sqlInput.selectionEnd;
+      if (start !== end) {
+        const selected = sqlInput.value.slice(start, end).trim();
+        if (selected) return { sql: selected, isSelection: true };
+      }
+      return { sql: sqlInput.value.trim(), isSelection: false };
+    }
+
+    function updateRunButtonLabel() {
+      const hasSel =
+        sqlInput.selectionStart !== sqlInput.selectionEnd &&
+        sqlInput.value.slice(sqlInput.selectionStart, sqlInput.selectionEnd).trim().length > 0;
+      btnRun.textContent = hasSel ? "Run Selection (Ctrl+Enter)" : "Run (Ctrl+Enter)";
+    }
+
+    sqlInput.addEventListener("input", () => {
+      const active = getActiveTab();
+      if (active) active.sql = sqlInput.value;
+      saveTabs();
+      syncHighlight();
+      updateAutocomplete(false);
+      updateRunButtonLabel();
+    });
+    sqlInput.addEventListener("scroll", () => {
+      syncScroll();
+      hideAutocomplete();
+    });
+    sqlInput.addEventListener("keyup", () => { syncScroll(); updateRunButtonLabel(); });
+    sqlInput.addEventListener("mouseup", () => { syncScroll(); updateRunButtonLabel(); });
+    sqlInput.addEventListener("select", updateRunButtonLabel);
+
+    function insertAtCursor(snippet) {
+      const start = sqlInput.selectionStart;
+      const end = sqlInput.selectionEnd;
+      const val = sqlInput.value;
+      const nextVal = val.slice(0, start) + snippet + val.slice(end);
+      setEditorSql(nextVal);
+      const nextPos = start + snippet.length;
+      sqlInput.selectionStart = sqlInput.selectionEnd = nextPos;
+      sqlInput.focus();
+      syncScroll();
+    }
+
+    // --- Schema-Aware Autocomplete ---
+    const measureCanvas = document.createElement("canvas");
+    const measureCtx = measureCanvas.getContext("2d");
+
+    function buildCandidates() {
+      const list = [];
+      for (const obj of currentSchema) {
+        list.push({ label: obj.name, kind: obj.kind, meta: `${obj.columns.length} cols` });
+        for (const col of obj.columns) {
+          list.push({ label: col.name, kind: "COL", meta: `${obj.name} · ${col.data_type}` });
+        }
+      }
+      for (const kw of SQL_KEYWORDS) {
+        list.push({ label: kw, kind: "KW", meta: "keyword" });
+      }
+      for (const fn of SQL_FUNCTIONS) {
+        list.push({ label: fn, kind: "FN", meta: "function" });
+      }
+      return list;
+    }
+
+    function getCaretCoords() {
+      const pos = sqlInput.selectionStart;
+      const before = sqlInput.value.slice(0, pos);
+      const lines = before.split("\n");
+      const rowIdx = lines.length - 1;
+      const style = getComputedStyle(sqlInput);
+      measureCtx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const textWidth = measureCtx.measureText(lines[rowIdx]).width;
+      const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.55;
+      const rect = sqlInput.getBoundingClientRect();
+
+      let left = rect.left + 14 + textWidth - sqlInput.scrollLeft;
+      let top = rect.top + 12 + (rowIdx + 1) * lineHeight - sqlInput.scrollTop;
+
+      left = Math.max(rect.left + 10, Math.min(left, window.innerWidth - 300));
+      top = Math.max(rect.top + 24, Math.min(top, window.innerHeight - 250));
+      return { left, top };
+    }
+
+    function updateAutocomplete(force) {
+      const pos = sqlInput.selectionStart;
+      const before = sqlInput.value.slice(0, pos);
+      const match = before.match(/([A-Za-z0-9_\u0E00-\u0E7F]+)$/);
+
+      if (!match && !force) {
+        hideAutocomplete();
+        return;
+      }
+
+      const prefix = match ? match[1] : "";
+      if (!force && prefix.length < 1) {
+        hideAutocomplete();
+        return;
+      }
+
+      const lower = prefix.toLowerCase();
+      const seen = new Set();
+      const starts = [];
+      const contains = [];
+
+      for (const cand of buildCandidates()) {
+        const key = `${cand.kind}:${cand.label}:${cand.meta}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const cl = cand.label.toLowerCase();
+        if (!lower || cl.startsWith(lower)) {
+          starts.push(cand);
+        } else if (cl.includes(lower)) {
+          contains.push(cand);
+        }
+      }
+
+      acItems = [...starts, ...contains].slice(0, 12);
+      if (
+        acItems.length === 0 ||
+        (!force && acItems.length === 1 && acItems[0].label.toLowerCase() === lower)
+      ) {
+        hideAutocomplete();
+        return;
+      }
+
+      acTokenRange = { start: pos - prefix.length, end: pos };
+      acIndex = 0;
+      renderAutocomplete();
+    }
+
+    function renderAutocomplete() {
+      const { left, top } = getCaretCoords();
+      acPopup.style.left = `${left}px`;
+      acPopup.style.top = `${top}px`;
+      acPopup.innerHTML = acItems
+        .map(
+          (item, i) => `
+          <div class="ac-item ${i === acIndex ? "active" : ""}" data-idx="${i}">
+            <span class="ac-kind ${item.kind}">${item.kind}</span>
+            <span class="ac-label">${escapeHtml(item.label)}</span>
+            <span class="ac-meta">${escapeHtml(item.meta)}</span>
+          </div>`
+        )
+        .join("");
+      acPopup.style.display = "block";
+    }
+
+    function hideAutocomplete() {
+      acPopup.style.display = "none";
+      acItems = [];
+      acTokenRange = null;
+    }
+
+    function applyAutocomplete(index) {
+      const item = acItems[index];
+      if (!item || !acTokenRange) return;
+
+      const text =
+        item.kind === "VIEW" || item.kind === "TABLE" || item.kind === "COL"
+          ? quoteIdentIfNeeded(item.label)
+          : item.label;
+
+      const val = sqlInput.value;
+      const nextVal = val.slice(0, acTokenRange.start) + text + val.slice(acTokenRange.end);
+      setEditorSql(nextVal);
+      const nextPos = acTokenRange.start + text.length;
+      sqlInput.selectionStart = sqlInput.selectionEnd = nextPos;
+      sqlInput.focus();
+      hideAutocomplete();
+    }
+
+    acPopup.addEventListener("mousedown", (e) => {
+      const row = e.target.closest(".ac-item");
+      if (!row) return;
+      e.preventDefault();
+      applyAutocomplete(Number(row.dataset.idx));
+    });
+
+    sqlInput.addEventListener("blur", () => setTimeout(hideAutocomplete, 120));
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!btnSaveSql.disabled) saveSqlFile();
+        return;
+      }
+      // ใช้ e.code === "KeyF" เพื่อให้กด Alt+F ได้แม้ขณะเปิดแป้นพิมพ์ภาษาไทย
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.code === "KeyF" || e.key.toLowerCase() === "f")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideAutocomplete();
+        formatCurrentSql();
+      }
+    });
+
+    sqlInput.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        hideAutocomplete();
+        runQuery();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === "/" || e.code === "Slash")) {
+        e.preventDefault();
+        hideAutocomplete();
+        toggleLineComments();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
+        e.preventDefault();
+        updateAutocomplete(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === "=" || e.key === "+")) {
+        e.preventDefault();
+        applyFontSize(fontSize + 1);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "-") {
+        e.preventDefault();
+        applyFontSize(fontSize - 1);
+        return;
+      }
+
+      if (acPopup.style.display === "block" && acItems.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          acIndex = (acIndex + 1) % acItems.length;
+          renderAutocomplete();
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          acIndex = (acIndex - 1 + acItems.length) % acItems.length;
+          renderAutocomplete();
+          return;
+        }
+        if (e.key === "Tab" || e.key === "Enter") {
+          e.preventDefault();
+          applyAutocomplete(acIndex);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          hideAutocomplete();
+          return;
+        }
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        insertAtCursor("  ");
+      }
+    });
+
+    // --- Sidebar Schema Explorer ---
+    async function loadSchema() {
+      try {
+        const res = await fetch("/api/schema");
+        if (!res.ok) return;
+        const data = await res.json();
+        threadPill.textContent = `${data.threads} threads`;
+        dbLabel.textContent = data.db_label || ":memory:";
+        dbLabel.title = data.db_path || ":memory:";
+        updateSpatialPill(data.spatial_loaded, data.spatial_path);
+        currentSchema = data.objects || [];
+        renderSchema();
+      } catch {}
+    }
+
+    function renderSchema() {
+      const q = schemaFilter.value.trim().toLowerCase();
+      const filtered = currentSchema.filter(obj => {
+        if (!q) return true;
+        if (obj.name.toLowerCase().includes(q)) return true;
+        return obj.columns.some(c => c.name.toLowerCase().includes(q));
+      });
+
+      if (filtered.length === 0) {
+        schemaList.innerHTML = `<div class="schema-empty">
+          ยังไม่มี Table หรือ View ใน Session<br><br>
+          กด <b>+ View</b>, <b>+ Excel</b> (.xlsx), <b>+ GIS</b> (.shp/.geojson/.gpkg/.kml) หรือ <b>+ Folder</b> ด้านบนได้เลยครับ
+        </div>`;
+        return;
+      }
+
+      schemaList.innerHTML = filtered
+        .map(obj => {
+          const colsHtml = obj.columns
+            .map(c => {
+              const isGeom = c.data_type.toUpperCase().includes("GEOMETRY");
+              return `
+              <div class="col-item" data-insert="${escapeHtml(c.name)}" title="คลิกเพื่อแทรกชื่อคอลัมน์">
+                <span class="col-name">${escapeHtml(c.name)}</span>
+                <span class="col-type ${isGeom ? "geom" : ""}">${escapeHtml(c.data_type)}</span>
+                <button class="col-top-btn" data-top-table="${escapeHtml(obj.name)}" data-top-col="${escapeHtml(c.name)}" title="ดู Top 50 ค่าที่พบบ่อยที่สุดของคอลัมน์นี้">#</button>
+              </div>`;
+            })
+            .join("");
+
+          return `
+            <details class="schema-obj" open>
+              <summary>
+                <span class="obj-badge ${obj.kind}">${obj.kind}</span>
+                <span class="obj-name" data-insert="${escapeHtml(obj.name)}" title="คลิกเพื่อแทรกชื่อ ${escapeHtml(obj.name)}">${escapeHtml(obj.name)}</span>
+                <button class="obj-icon-btn" data-preview="${escapeHtml(obj.name)}" title="Preview 100 แถว">▶</button>
+                <button class="obj-icon-btn obj-expand-btn" data-expand="${escapeHtml(obj.name)}" title="แตก SELECT ทุกคอลัมน์ลง Editor">≡</button>
+                <button class="obj-icon-btn obj-stats-btn" data-stats="${escapeHtml(obj.name)}" title="SUMMARIZE ดูสถิติทุกคอลัมน์ (ไม่ทับโค้ด SQL)">Σ</button>
+                <button class="obj-icon-btn obj-drop-btn" data-drop-name="${escapeHtml(obj.name)}" data-drop-kind="${obj.kind}" title="ลบ ${obj.kind} นี้">✕</button>
+              </summary>
+              <div class="col-list">${colsHtml}</div>
+            </details>`;
+        })
+        .join("");
+    }
+
+    schemaFilter.addEventListener("input", renderSchema);
+
+    schemaList.addEventListener("click", async (e) => {
+      const topBtn = e.target.closest(".col-top-btn");
+      if (topBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const tbl = topBtn.dataset.topTable;
+        const col = topBtn.dataset.topCol;
+        const qTbl = `"${tbl.replaceAll('"', '""')}"`;
+        const qCol = `"${col.replaceAll('"', '""')}"`;
+        const topSql = `SELECT ${qCol}, COUNT(*) AS "count", ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER (), 2) AS "pct"\nFROM ${qTbl}\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 50;`;
+        await executeSqlDirect(topSql, `Top 50 "${col}"`, false);
+        return;
+      }
+
+      const dropBtn = e.target.closest(".obj-drop-btn");
+      if (dropBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const name = dropBtn.dataset.dropName;
+        const kind = dropBtn.dataset.dropKind;
+        if (!confirm(`ต้องการลบ ${kind} "${name}" ใช่ไหม?`)) return;
+
+        try {
+          const res = await fetch("/api/drop-object", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, kind }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            setStatus(`ลบไม่สำเร็จ: ${data.error}`, "error");
+            return;
+          }
+          setStatus(`ลบ ${kind} "${name}" แล้ว`, "ok");
+          await loadSchema();
+        } catch (err) {
+          setStatus(`ลบไม่สำเร็จ: ${err.message}`, "error");
+        }
+        return;
+      }
+
+      const expandBtn = e.target.closest("[data-expand]");
+      if (expandBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const name = expandBtn.dataset.expand;
+        const obj = currentSchema.find(o => o.name === name);
+        if (!obj) return;
+        const qTbl = `"${name.replaceAll('"', '""')}"`;
+        const colsList = obj.columns.length > 0
+          ? obj.columns.map(c => {
+              const qi = quoteIdentIfNeeded(c.name);
+              return c.data_type.toUpperCase().includes("GEOMETRY")
+                ? `  ST_AsWKT(${qi}) AS ${qi}`
+                : `  ${qi}`;
+            }).join(",\n")
+          : "  *";
+        setEditorSql(`SELECT\n${colsList}\nFROM ${qTbl}\nLIMIT 100;`);
+        sqlInput.focus();
+        setStatus(`แตก ${obj.columns.length} คอลัมน์ของ "${name}" ลง Editor แล้ว`, "ok");
+        return;
+      }
+
+      const statsBtn = e.target.closest("[data-stats]");
+      if (statsBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rawName = statsBtn.dataset.stats;
+        const escaped = rawName.replaceAll('"', '""');
+        await executeSqlDirect(`SUMMARIZE FROM "${escaped}";`, `SUMMARIZE "${rawName}"`, false);
+        return;
+      }
+
+      const previewBtn = e.target.closest("[data-preview]");
+      if (previewBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rawName = previewBtn.dataset.preview;
+        const obj = currentSchema.find(o => o.name === rawName);
+        const geomCols = obj ? obj.columns.filter(c => c.data_type.toUpperCase().includes("GEOMETRY")) : [];
+        const qTbl = `"${rawName.replaceAll('"', '""')}"`;
+        if (geomCols.length > 0) {
+          const repl = geomCols.map(c => {
+            const qi = quoteIdentIfNeeded(c.name);
+            return `ST_AsWKT(${qi}) AS ${qi}`;
+          }).join(", ");
+          setEditorSql(`SELECT * REPLACE (${repl})\nFROM ${qTbl}\nLIMIT 100;`);
+        } else {
+          setEditorSql(`SELECT *\nFROM ${qTbl}\nLIMIT 100;`);
+        }
+        runQuery();
+        return;
+      }
+
+      const ins = e.target.closest("[data-insert]");
+      if (ins) {
+        if (ins.classList.contains("obj-name")) e.preventDefault();
+        insertAtCursor(quoteIdentIfNeeded(ins.dataset.insert));
+      }
+    });
+
+    // --- Result Table: Sort, Filter, Copy TSV ---
+    function getFilteredSortedRows() {
+      if (!lastResult) return [];
+      const q = tableFilter.value.trim().toLowerCase();
+      let rows = lastResult.rows;
+
+      if (q) {
+        rows = rows.filter(r => r.some(cell => cell !== null && cell.toLowerCase().includes(q)));
+      }
+
+      if (sortState.colIdx >= 0 && sortState.dir !== 0) {
+        const idx = sortState.colIdx;
+        const dir = sortState.dir;
+        rows = [...rows].sort((a, b) => {
+          const va = a[idx];
+          const vb = b[idx];
+          if (va === null && vb === null) return 0;
+          if (va === null) return 1;
+          if (vb === null) return -1;
+
+          const na = va.trim() !== "" ? Number(va) : NaN;
+          const nb = vb.trim() !== "" ? Number(vb) : NaN;
+          if (!Number.isNaN(na) && !Number.isNaN(nb)) {
+            return (na - nb) * dir;
+          }
+          return va.localeCompare(vb, "th") * dir;
+        });
+      }
+      return rows;
+    }
+
+    function renderTable() {
+      if (!lastResult || !lastResult.columns.length) {
+        resultTable.innerHTML = "";
+        btnCopyTsv.disabled = true;
+        return;
+      }
+
+      const displayRows = getFilteredSortedRows();
+      btnCopyTsv.disabled = displayRows.length === 0;
+
+      const thead = "<thead><tr>" +
+        lastResult.columns.map((c, idx) => {
+          let mark = "";
+          if (sortState.colIdx === idx) {
+            mark = sortState.dir === 1 ? `<span class="sort-mark">▲</span>` : `<span class="sort-mark">▼</span>`;
+          }
+          return `<th data-col="${idx}" title="คลิกเพื่อเรียงลำดับ">${escapeHtml(c)}${mark}</th>`;
+        }).join("") +
+        "</tr></thead>";
+
+      const tbody = "<tbody>" +
+        displayRows.map(row =>
+          "<tr>" +
+          row.map(cell =>
+            cell === null
+              ? `<td class="null-val">NULL</td>`
+              : `<td title="${escapeHtml(cell)}">${escapeHtml(cell)}</td>`
+          ).join("") +
+          "</tr>"
+        ).join("") +
+        "</tbody>";
+
+      resultTable.innerHTML = thead + tbody;
+    }
+
+    resultTable.addEventListener("click", (e) => {
+      const th = e.target.closest("th[data-col]");
+      if (!th) return;
+      const colIdx = Number(th.dataset.col);
+      if (sortState.colIdx !== colIdx) {
+        sortState = { colIdx, dir: 1 };
+      } else if (sortState.dir === 1) {
+        sortState.dir = -1;
+      } else {
+        sortState = { colIdx: -1, dir: 0 };
+      }
+      renderTable();
+    });
+
+    tableFilter.addEventListener("input", renderTable);
+
+    btnCopyTsv.addEventListener("click", async () => {
+      if (!lastResult || !lastResult.columns.length) return;
+      const rows = getFilteredSortedRows();
+      const cleanCell = v => v === null ? "" : String(v).replace(/[\t\r\n]+/g, " ");
+      const tsv = [
+        lastResult.columns.map(cleanCell).join("\t"),
+        ...rows.map(r => r.map(cleanCell).join("\t")),
+      ].join("\r\n");
+
+      try {
+        await navigator.clipboard.writeText(tsv);
+        const orig = btnCopyTsv.textContent;
+        btnCopyTsv.textContent = "Copied!";
+        setTimeout(() => { btnCopyTsv.textContent = orig; }, 1400);
+      } catch (err) {
+        setStatus(`คัดลอกไม่สำเร็จ: ${err.message}`, "error");
+      }
+    });
+
+    // --- Query / Export / File / DB Actions ---
+    function setBusy(busy) {
+      btnRun.disabled = busy;
+      btnExportFull.disabled = busy;
+      btnStop.disabled = !busy;
+    }
+
+    function disableAllControls() {
+      [
+        btnRun, btnStop, btnPick, btnAddView, btnAddExcel, btnAddGis, btnAddFolder, btnClearAll,
+        btnRefreshSchema, btnOpenDb, btnSaveDb, btnResetMem, btnOpenSql, btnSaveSql,
+        btnExportFull, btnExit, spatialPill
+      ].forEach(b => { b.disabled = true; });
+    }
+
+    async function executeSqlDirect(sql, labelPrefix = "", recordHistory = true) {
+      setBusy(true);
+      setStatus(labelPrefix ? `กำลังรัน ${labelPrefix}...` : "กำลังประมวลผล...");
+
+      try {
+        const res = await fetch("/api/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sql,
+            max_rows: Number(maxRowsEl.value),
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`Error: ${data.error}`, "error");
+          lastResult = null;
+          renderTable();
+          return;
+        }
+
+        lastResult = data;
+        sortState = { colIdx: -1, dir: 0 };
+        tableFilter.value = "";
+        renderTable();
+
+        const truncText = data.truncated ? " (ตัดแสดงผลบนจอ — กด Export Full เพื่อบันทึกทั้งหมด)" : "";
+        const multiText = data.statements_executed > 1 ? ` (${data.statements_executed} คำสั่ง)` : "";
+        const prefix = labelPrefix ? `${labelPrefix} • ` : "";
+        setStatus(`${prefix}สำเร็จ${multiText}: ${data.row_count.toLocaleString()} แถว${truncText} • ใช้เวลา ${data.elapsed_ms} ms`, "ok");
+
+        if (recordHistory) {
+          pushHistory(sql, data.row_count, data.elapsed_ms);
+        }
+        loadSchema();
+      } catch (err) {
+        setStatus(`เชื่อมต่อ Backend ไม่ได้: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function runQuery() {
+      const { sql, isSelection } = getEffectiveSql();
+      if (!sql) return;
+      await executeSqlDirect(sql, isSelection ? "Selection" : "", true);
+    }
+
+    btnRun.addEventListener("click", runQuery);
+
+    btnStop.addEventListener("click", async () => {
+      await fetch("/api/cancel", { method: "POST" });
+      setStatus("ส่งคำสั่งยกเลิกแล้ว...");
+    });
+
+    btnExportFull.addEventListener("click", async () => {
+      const { sql } = getEffectiveSql();
+      if (!sql) return;
+
+      setBusy(true);
+      setStatus("เลือกปลายทางและกำลัง Export ด้วย DuckDB COPY...");
+
+      try {
+        const res = await fetch("/api/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sql, csv_bom: chkBom.checked }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`Export Error: ${data.error}`, "error");
+          return;
+        }
+        if (data.cancelled) {
+          setStatus("ยกเลิกการ Export");
+        } else {
+          setStatus(`Export สำเร็จ [${data.format_label}]: ${data.path} • ใช้เวลา ${data.elapsed_ms} ms`, "ok");
+        }
+      } catch (err) {
+        setStatus(`Export ล้มเหลว: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    btnPick.addEventListener("click", async () => {
+      const res = await fetch("/api/pick-files", { method: "POST" });
+      const data = await res.json();
+      if (data.suggested_sql) {
+        setEditorSql(data.suggested_sql);
+        runQuery();
+      }
+    });
+
+    btnAddView.addEventListener("click", async () => {
+      setStatus("กำลังเลือกไฟล์และโหลดเข้า DuckDB...");
+      const res = await fetch("/api/create-views", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`โหลดไฟล์ไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      if (data.created && data.created.length > 0) {
+        await loadSchema();
+        if (data.suggested_sql) {
+          setEditorSql(data.suggested_sql);
+          await executeSqlDirect(data.suggested_sql, data.detail || "", true);
+        }
+      } else {
+        setStatus("ยกเลิกการเลือกไฟล์");
+      }
+    });
+
+    btnAddExcel.addEventListener("click", async () => {
+      setStatus("กำลังเลือกและนำเข้าไฟล์ Excel (Offline)...");
+      const res = await fetch("/api/import-excel", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`นำเข้า Excel ไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      if (data.created && data.created.length > 0) {
+        await loadSchema();
+        if (data.suggested_sql) {
+          setEditorSql(data.suggested_sql);
+          await executeSqlDirect(data.suggested_sql, data.detail || "Excel Import", true);
+        }
+      } else {
+        setStatus("ยกเลิกการนำเข้า Excel");
+      }
+    });
+
+    btnAddGis.addEventListener("click", async () => {
+      setStatus("กำลังเลือกและโหลดไฟล์ GIS (.shp / .geojson / .gpkg / .kml)...");
+      const res = await fetch("/api/import-gis", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`โหลดไฟล์ GIS ไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      if (data.created && data.created.length > 0) {
+        await loadSchema();
+        if (data.suggested_sql) {
+          setEditorSql(data.suggested_sql);
+          await executeSqlDirect(data.suggested_sql, data.detail || "GIS Import", true);
+        }
+      } else {
+        setStatus("ยกเลิกการเลือกไฟล์ GIS");
+      }
+    });
+
+    btnAddFolder.addEventListener("click", async () => {
+      setStatus("กำลังเลือกโฟลเดอร์และสแกนไฟล์...");
+      const res = await fetch("/api/create-folder-view", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`โหลดโฟลเดอร์ไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      if (data.created && data.created.length > 0) {
+        await loadSchema();
+        if (data.suggested_sql) {
+          setEditorSql(data.suggested_sql);
+          await executeSqlDirect(data.suggested_sql, data.detail || "Folder View", true);
+        }
+      } else {
+        setStatus("ยกเลิกการเลือกโฟลเดอร์");
+      }
+    });
+
+    btnOpenDb.addEventListener("click", async () => {
+      const res = await fetch("/api/db/open", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`เปิดฐานข้อมูลไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      setStatus(data.message, data.cancelled ? "" : "ok");
+      if (!data.cancelled) {
+        lastResult = null;
+        renderTable();
+        await loadSchema();
+      }
+    });
+
+    btnSaveDb.addEventListener("click", async () => {
+      setStatus("กำลังบันทึกฐานข้อมูล .duckdb...");
+      const res = await fetch("/api/db/save", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`บันทึกฐานข้อมูลไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      setStatus(data.message, data.cancelled ? "" : "ok");
+      if (!data.cancelled) {
+        await loadSchema();
+      }
+    });
+
+    btnResetMem.addEventListener("click", async () => {
+      if (!confirm("ต้องการสลับกลับไปใช้ฐานข้อมูล :memory: เปล่าๆ ใช่ไหม?")) return;
+      const res = await fetch("/api/db/memory", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(`สลับไม่สำเร็จ: ${data.error}`, "error");
+        return;
+      }
+      lastResult = null;
+      renderTable();
+      setStatus(data.message, "ok");
+      await loadSchema();
+    });
+
+    btnRefreshSchema.addEventListener("click", loadSchema);
+
+    btnClearAll.addEventListener("click", async () => {
+      if (currentSchema.length === 0) {
+        setStatus("ไม่มี Table หรือ View ให้ลบ");
+        return;
+      }
+      if (!confirm(`ต้องการลบ Table และ View ทั้งหมด (${currentSchema.length} รายการ) ใช่ไหม?`)) {
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/clear-all", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`Clear ไม่สำเร็จ: ${data.error}`, "error");
+          return;
+        }
+        lastResult = null;
+        renderTable();
+        setStatus(`ลบทั้งหมดเรียบร้อย (${data.dropped} รายการ)`, "ok");
+        await loadSchema();
+      } catch (err) {
+        setStatus(`Clear ไม่สำเร็จ: ${err.message}`, "error");
+      }
+    });
+
+    btnExit.addEventListener("click", async () => {
+      try { await fetch("/api/shutdown", { method: "POST" }); } catch {}
+    });
+
+    // --- WebSocket Lifecycle ---
+    function connectLifecycleSocket() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/api/ws`);
+
+      ws.addEventListener("open", () => {
+        connPill.textContent = "● Online";
+        connPill.className = "pill online";
+      });
+
+      ws.addEventListener("close", () => {
+        connPill.textContent = "● ปิดโปรแกรมแล้ว";
+        connPill.className = "pill offline";
+        document.title = "[ปิดแล้ว] DuckDB Local";
+        setStatus("โปรแกรมปิดทำงานเรียบร้อยแล้ว สามารถปิดแท็บนี้ได้เลย", "error");
+        disableAllControls();
+      });
+    }
+
+    // --- Init ---
+    renderHelperMenus();
+    loadTabs();
+    renderTabs();
+    switchTab(activeTabId);
+    loadHistory();
+    connectLifecycleSocket();
+    loadSchema();
+  </script>
+</body>
+</html>

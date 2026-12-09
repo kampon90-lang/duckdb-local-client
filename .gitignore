@@ -1,0 +1,32 @@
+
+# Rust build artifacts
+/target
+**/*.rs.bk
+
+# DuckDB databases & temporary files
+*.duckdb
+*.duckdb.wal
+*.db
+*.ducktmp.*
+
+# Local data & GIS files (ป้องกันข้อมูลหลุดและไฟล์ใหญ่เกิน 100MB)
+*.csv
+*.xlsx
+*.xls
+*.parquet
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.qpj
+*.qmd
+*.gpkg
+*.kml
+*.geojson
+/extensions/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,28 @@
+[package]
+name = "duck_ui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+calamine = "0.27"
+duckdb = { version = "1", features = ["bundled"] }
+mime_guess = "2"
+open = "5"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rfd = "0.15"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
