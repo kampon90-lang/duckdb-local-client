@@ -1,4 +1,4 @@
-name: Build Release (macOS & Windows)
+name: Build Release (macOS, Windows & Linux)
 
 on:
   workflow_dispatch:
@@ -23,6 +23,10 @@ jobs:
             target_name: windows-x64
             bin_name: duck_ui.exe
             asset_name: duck_ui-windows-x64.zip
+          - os: ubuntu-22.04
+            target_name: linux-x64
+            bin_name: duck_ui
+            asset_name: duck_ui-linux-x64.tar.gz
 
     runs-on: ${{ matrix.os }}
 
@@ -43,8 +47,8 @@ jobs:
       - name: Build release binary
         run: cargo build --release
 
-      - name: Package (macOS)
-        if: runner.os == 'macOS'
+      - name: Package (macOS & Linux)
+        if: runner.os == 'macOS' || runner.os == 'Linux'
         run: |
           cd target/release
           tar -czf ../../${{ matrix.asset_name }} ${{ matrix.bin_name }}
