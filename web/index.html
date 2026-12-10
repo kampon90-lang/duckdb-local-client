@@ -1060,9 +1060,9 @@
     <label style="font-size:12px; color:var(--muted);">
       แสดงผล:
       <select id="maxRows">
-        <option value="200">200 แถว</option>
-        <option value="1000" selected>1,000 แถว</option>
-        <option value="5000">5,000 แถว</option>
+        <option value="200">200 rows</option>
+        <option value="1000" selected>1,000 rows</option>
+        <option value="5000">5,000 rows</option>
       </select>
     </label>
 
@@ -2043,18 +2043,24 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       renderHistory();
     }
 
-    function pushHistory(sql, rowCount, elapsedMs) {
+    function formatCountUnit(n, singular, plural) {
+      return `${Number(n || 0).toLocaleString()} ${Number(n) === 1 ? singular : plural}`;
+    }
+
+    function pushHistory(sql, totalRows, colCount, elapsedMs) {
       const trimmed = sql.trim();
       if (!trimmed) return;
       if (historyItems.length > 0 && historyItems[0].sql === trimmed) {
         historyItems[0].time = new Date().toLocaleTimeString("th-TH", { hour12: false });
-        historyItems[0].rows = rowCount;
+        historyItems[0].rows = totalRows;
+        historyItems[0].cols = colCount;
         historyItems[0].ms = elapsedMs;
       } else {
         historyItems.unshift({
           sql: trimmed,
           time: new Date().toLocaleTimeString("th-TH", { hour12: false }),
-          rows: rowCount,
+          rows: totalRows,
+          cols: colCount,
           ms: elapsedMs,
         });
         if (historyItems.length > 50) historyItems.length = 50;
@@ -2069,14 +2075,19 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         return;
       }
       historyList.innerHTML = historyItems
-        .map((item, i) => `
+        .map((item, i) => {
+          const colsMeta = typeof item.cols === "number"
+            ? ` × ${formatCountUnit(item.cols, "column", "columns")}`
+            : "";
+          return `
           <div class="history-item" data-hidx="${i}">
             <div class="history-meta">
-              <span>${escapeHtml(item.time)} • ${item.rows.toLocaleString()} แถว • ${item.ms} ms</span>
+              <span>${escapeHtml(item.time)} • ${formatCountUnit(item.rows, "row", "rows")}${colsMeta} • ${item.ms} ms</span>
               <button data-hnewtab="${i}" style="padding:1px 6px; font-size:11px;" title="เปิดในแท็บใหม่">+ แท็บ</button>
             </div>
             <div class="history-sql">${escapeHtml(item.sql)}</div>
-          </div>`)
+          </div>`;
+        })
         .join("");
     }
 
@@ -3303,7 +3314,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
               <summary>
                 <span class="obj-badge ${obj.kind}">${obj.kind}</span>
                 <span class="obj-name" data-insert="${escapeHtml(obj.name)}" title="คลิกเพื่อแทรกชื่อ ${escapeHtml(obj.name)}">${escapeHtml(obj.name)}</span>
-                <button class="obj-icon-btn" data-preview="${escapeHtml(obj.name)}" title="Preview 100 แถว">▶</button>
+                <button class="obj-icon-btn" data-preview="${escapeHtml(obj.name)}" title="Preview 100 rows">▶</button>
                 ${obj.kind === "VIEW" ? `<button class="obj-icon-btn obj-sql-btn" data-view-sql="${escapeHtml(obj.name)}" title="ดูและแก้ไขสูตร SQL ของ View ในแท็บใหม่">SQL</button>` : ""}
                 ${obj.kind === "VIEW" ? `<button class="obj-icon-btn obj-mat-btn" data-materialize="${escapeHtml(obj.name)}" title="แปลง VIEW เป็น TABLE ถาวร (เก็บข้อมูลจริงในฐานข้อมูล)">TBL</button>` : ""}
                 <button class="obj-icon-btn obj-expand-btn" data-expand="${escapeHtml(obj.name)}" title="แตก SELECT ทุกคอลัมน์ลง Editor">≡</button>
@@ -3387,7 +3398,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
             return;
           }
           setStatus(
-            `แปลงเป็น TABLE "${data.table_name}" สำเร็จ (${Number(data.row_count).toLocaleString()} แถว • ${data.elapsed_ms} ms)`,
+            `แปลงเป็น TABLE "${data.table_name}" สำเร็จ (${formatCountUnit(data.row_count, "row", "rows")} • ${data.elapsed_ms} ms)`,
             "ok"
           );
           await loadSchema();
@@ -3566,7 +3577,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       rawCellInspectorValue = rawVal === null ? "NULL" : String(rawVal);
       cellPrettyMode = false;
 
-      cellModalTitle.textContent = `${colName} (แถวที่ ${rowIdx + 1})`;
+      cellModalTitle.textContent = `${colName} (Row ${rowIdx + 1})`;
       cellModalMeta.textContent = rawVal === null
         ? "NULL"
         : `${rawCellInspectorValue.length.toLocaleString()} ตัวอักษร`;
@@ -3827,13 +3838,20 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         tableFilter.value = "";
         renderTable();
 
-        const truncText = data.truncated ? " (ตัดแสดงผลบนจอ — กด Export Full เพื่อบันทึกทั้งหมด)" : "";
+        const totalRows = typeof data.total_row_count === "number" ? data.total_row_count : data.row_count;
+        const totalCols = typeof data.col_count === "number" ? data.col_count : (data.columns ? data.columns.length : 0);
+        const truncText = data.truncated
+          ? ` (showing ${formatCountUnit(data.row_count, "row", "rows")} — กด Export Full เพื่อบันทึกทั้งหมด)`
+          : "";
         const multiText = data.statements_executed > 1 ? ` (${data.statements_executed} คำสั่ง)` : "";
         const prefix = labelPrefix ? `${labelPrefix} • ` : "";
-        setStatus(`${prefix}สำเร็จ${multiText}: ${data.row_count.toLocaleString()} แถว${truncText} • ใช้เวลา ${data.elapsed_ms} ms`, "ok");
+        setStatus(
+          `${prefix}สำเร็จ${multiText}: ${formatCountUnit(totalRows, "row", "rows")} × ${formatCountUnit(totalCols, "column", "columns")}${truncText} • ใช้เวลา ${data.elapsed_ms} ms`,
+          "ok"
+        );
 
         if (recordHistory) {
-          pushHistory(sql, data.row_count, data.elapsed_ms);
+          pushHistory(sql, totalRows, totalCols, data.elapsed_ms);
         }
         loadSchema();
         refreshResources();

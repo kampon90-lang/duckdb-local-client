@@ -93,6 +93,8 @@ struct QueryResponse {
     columns: Vec<String>,
     rows: Vec<Vec<Option<String>>>,
     row_count: usize,
+    total_row_count: usize,
+    col_count: usize,
     truncated: bool,
     statements_executed: usize,
     elapsed_ms: u128,
@@ -944,31 +946,35 @@ fn execute_duckdb(
         })
         .collect();
 
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(max_rows.min(1024));
+    let mut total_row_count: usize = 0;
     let mut truncated = false;
 
     while let Some(row) = rows_iter.next().map_err(|e| e.to_string())? {
-        if rows.len() >= max_rows {
+        total_row_count += 1;
+        if rows.len() < max_rows {
+            let mut record = Vec::with_capacity(col_count);
+            for i in 0..col_count {
+                let val = match row.get_ref(i) {
+                    Ok(ValueRef::Null) => None,
+                    Ok(other) => Some(format_value_ref(other)),
+                    Err(_) => row
+                        .get::<_, String>(i)
+                        .ok()
+                        .or_else(|| Some("<GEOMETRY: ใช้ ST_AsWKT(col)>".to_string())),
+                };
+                record.push(val);
+            }
+            rows.push(record);
+        } else {
             truncated = true;
-            break;
         }
-        let mut record = Vec::with_capacity(col_count);
-        for i in 0..col_count {
-            let val = match row.get_ref(i) {
-                Ok(ValueRef::Null) => None,
-                Ok(other) => Some(format_value_ref(other)),
-                Err(_) => row
-                    .get::<_, String>(i)
-                    .ok()
-                    .or_else(|| Some("<GEOMETRY: ใช้ ST_AsWKT(col)>".to_string())),
-            };
-            record.push(val);
-        }
-        rows.push(record);
     }
 
     Ok(QueryResponse {
         row_count: rows.len(),
+        total_row_count,
+        col_count,
         columns,
         rows,
         truncated,
@@ -1030,7 +1036,7 @@ async fn export_query(
 
         let format_label = if lower.ends_with(".xlsx") {
             let written_rows = export_to_xlsx(&conn, target_sql, &path_for_exec)?;
-            format!("Excel (.xlsx • {written_rows} แถว)")
+            format!("Excel (.xlsx • {written_rows} rows)")
         } else if lower.ends_with(".parquet") {
             let copy_sql = format!(
                 "COPY ({target_sql}) TO '{escaped_path}' (FORMAT PARQUET, COMPRESSION ZSTD);"
