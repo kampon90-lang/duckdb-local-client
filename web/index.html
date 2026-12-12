@@ -69,6 +69,31 @@
       border-color: #991b1b;
       background: #2c1517;
     }
+    .pill.reconnecting {
+      color: #fde68a;
+      border-color: #92400e;
+      background: #2b2111;
+    }
+    .port-banner {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      background: #2b2111;
+      border-bottom: 1px solid #92400e;
+      color: #fde68a;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .port-banner.show { display: flex; }
+    .port-banner span { flex: 1; }
+    .port-banner button {
+      padding: 2px 8px;
+      font-size: 11px;
+      border-color: #92400e;
+      color: #fde68a;
+      background: transparent;
+    }
     .pill-btn {
       font-size: 11px;
       padding: 2px 9px;
@@ -1067,15 +1092,62 @@
       font-weight: 600;
       cursor: pointer;
       user-select: none;
+      vertical-align: top;
+      padding: 6px 10px 5px 10px;
     }
     thead th:hover { background: #29303e; }
+    .th-inner {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .th-title-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .th-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .th-type {
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.25;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .th-type.type-num { color: #fbbf24; }
+    .th-type.type-str { color: #94a3b8; }
+    .th-type.type-date { color: #c4b5fd; }
+    .th-type.type-bool { color: #86efac; }
+    .th-type.type-geom { color: #67e8f9; }
+    .th-type.type-complex { color: #f9a8d4; }
     .sort-mark {
       color: var(--accent);
-      margin-left: 5px;
+      margin-left: 2px;
       font-size: 10px;
+      flex-shrink: 0;
     }
-    tbody tr:hover { background: #1d222c; }
+    tbody tr.data-row { height: 29px; }
+    tbody tr.data-row:hover { background: #1d222c; }
+    tbody tr.virtual-spacer td {
+      padding: 0;
+      border: none;
+      background: transparent;
+      pointer-events: none;
+    }
     .null-val { color: #64748b; font-style: italic; }
+    .btn-count-rows {
+      border-color: #0e7490;
+      color: #67e8f9;
+    }
   </style>
 </head>
 <body>
@@ -1102,6 +1174,7 @@
         <option value="200">200 rows</option>
         <option value="1000" selected>1,000 rows</option>
         <option value="5000">5,000 rows</option>
+        <option value="50000">50,000 rows</option>
       </select>
     </label>
 
@@ -1115,6 +1188,11 @@
     <button id="btnExportFull" title="Export ผลลัพธ์ทั้งหมด (CSV / Excel .xlsx / Parquet / KML / GeoJSON / GPKG / SHP)">Export Full</button>
     <button id="btnExit" class="danger">Exit</button>
   </header>
+
+  <div id="portBanner" class="port-banner" role="status">
+    <span id="portBannerText">กำลังรันบนพอร์ตสำรอง: แท็บและประวัติ SQL (localStorage) อาจต่างจากพอร์ตเริ่มต้น 42130</span>
+    <button id="btnDismissPortBanner" type="button">ปิดแจ้งเตือน</button>
+  </div>
 
   <div class="layout">
     <aside class="sidebar">
@@ -1196,12 +1274,13 @@
       <div class="result-bar">
         <div id="statusBar" class="status-text">พร้อมใช้งาน • Ctrl+Enter รัน • Alt+F จัดรูปแบบ • Ctrl+/ Comment • Ctrl+S บันทึก .sql</div>
         <div class="result-tools">
+          <button id="btnCountRows" class="btn-count-rows" style="display:none;" title="นับจำนวนแถวทั้งหมดของคิวรีนี้ (SELECT COUNT(*))">นับแถวทั้งหมด</button>
           <input id="tableFilter" type="text" placeholder="กรองในผลลัพธ์..." />
           <button id="btnCopyTsv" disabled title="คัดลอกตารางเป็น TSV วางลง Excel/Sheets ได้ทันที">Copy TSV (Excel)</button>
         </div>
       </div>
 
-      <div class="table-wrap">
+      <div id="tableWrap" class="table-wrap">
         <table id="resultTable"></table>
       </div>
 
@@ -1335,6 +1414,26 @@
     </div>
   </div>
 
+  <!-- Unsaved :memory: Exit Confirmation Modal -->
+  <div id="exitModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:480px;">
+      <div class="modal-head">
+        <span class="modal-title">แจ้งเตือนข้อมูลใน :memory: ยังไม่ได้บันทึก</span>
+        <button id="btnCloseExitModal" style="padding:2px 8px;">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="exitModalDesc" style="font-size:13px; line-height:1.6; color:var(--text);">
+          ฐานข้อมูลปัจจุบันเป็นแบบ <code>:memory:</code> และมีตารางหรือ View อยู่ หากปิดโปรแกรมตอนนี้ข้อมูลทั้งหมดใน Session จะหายไป
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnExitCancel">ยกเลิก</button>
+        <button id="btnExitSaveFirst" class="primary">บันทึกเป็น .duckdb ก่อน</button>
+        <button id="btnExitForce" class="danger">ปิดโปรแกรมเลย</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const workspaceEl = document.querySelector("main.workspace");
     const editorShell = document.getElementById("editorShell");
@@ -1351,9 +1450,20 @@
     const spatialPill = document.getElementById("spatialPill");
     const gisEncoding = document.getElementById("gisEncoding");
     const dbLabel = document.getElementById("dbLabel");
+    const portBanner = document.getElementById("portBanner");
+    const portBannerText = document.getElementById("portBannerText");
+    const btnDismissPortBanner = document.getElementById("btnDismissPortBanner");
     const statusBar = document.getElementById("statusBar");
+    const tableWrap = document.getElementById("tableWrap");
     const resultTable = document.getElementById("resultTable");
     const tableFilter = document.getElementById("tableFilter");
+    const btnCountRows = document.getElementById("btnCountRows");
+    const exitModal = document.getElementById("exitModal");
+    const exitModalDesc = document.getElementById("exitModalDesc");
+    const btnCloseExitModal = document.getElementById("btnCloseExitModal");
+    const btnExitCancel = document.getElementById("btnExitCancel");
+    const btnExitSaveFirst = document.getElementById("btnExitSaveFirst");
+    const btnExitForce = document.getElementById("btnExitForce");
     const maxRowsEl = document.getElementById("maxRows");
     const fontSizeLabel = document.getElementById("fontSizeLabel");
     const chkBom = document.getElementById("chkBom");
@@ -1433,8 +1543,13 @@
     // --- State ---
     const DEFAULT_SQL = "SELECT version() AS duckdb_version, current_setting('threads') AS cpu_threads;";
     let currentSchema = [];
+    let currentDbPath = null;
+    let lastExecutedSql = "";
+    let lastQueryLabelPrefix = "";
+    let manualShutdownRequested = false;
     let spatialLoaded = false;
     let spatialInstallPath = null;
+    const thCollator = new Intl.Collator("th", { numeric: false, sensitivity: "base" });
     let fontSize = Number(localStorage.getItem("duck_ui_font_size") || 14);
     let acItems = [];
     let acIndex = 0;
@@ -1944,8 +2059,19 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       activeTabId = "t1";
     }
 
-    function saveTabs() {
+    let saveTabsTimer = null;
+    function saveTabsNow() {
+      clearTimeout(saveTabsTimer);
+      saveTabsTimer = null;
       localStorage.setItem("duck_ui_tabs_v1", JSON.stringify({ tabs, activeTabId }));
+    }
+    function saveTabs(immediate = false) {
+      if (immediate) {
+        saveTabsNow();
+        return;
+      }
+      clearTimeout(saveTabsTimer);
+      saveTabsTimer = setTimeout(saveTabsNow, 250);
     }
 
     function getActiveTab() {
@@ -2392,7 +2518,22 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       return out + (text.endsWith("\n") ? "\u200b" : "");
     }
 
-    function syncHighlight() {
+    let hlRafId = null;
+    function syncHighlight(immediate = true) {
+      if (!immediate) {
+        if (hlRafId !== null) return;
+        hlRafId = requestAnimationFrame(() => {
+          hlRafId = null;
+          hlBackdrop.innerHTML = highlightSql(sqlInput.value);
+          updateLineNumbers();
+          syncScroll();
+        });
+        return;
+      }
+      if (hlRafId !== null) {
+        cancelAnimationFrame(hlRafId);
+        hlRafId = null;
+      }
       hlBackdrop.innerHTML = highlightSql(sqlInput.value);
       updateLineNumbers();
       syncScroll();
@@ -3135,8 +3276,8 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     sqlInput.addEventListener("input", () => {
       const active = getActiveTab();
       if (active) active.sql = sqlInput.value;
-      saveTabs();
-      syncHighlight();
+      saveTabs(false);
+      syncHighlight(false);
       updateAutocomplete(false);
       updateRunButtonLabel();
       scheduleSqlValidation(350);
@@ -3304,6 +3445,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         if (cellModal.classList.contains("open")) { closeCellModal(); return; }
         if (snippetModal.classList.contains("open")) { closeSnippetModal(); return; }
         if (resourceModal.classList.contains("open")) { closeResourceModal(); return; }
+        if (exitModal.classList.contains("open")) { closeExitModal(); return; }
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -3389,8 +3531,13 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         if (!res.ok) return;
         const data = await res.json();
         threadPill.textContent = `${data.threads} threads`;
+        currentDbPath = data.db_path || null;
         dbLabel.textContent = data.db_label || ":memory:";
-        dbLabel.title = data.db_path || ":memory:";
+        dbLabel.title = currentDbPath || ":memory:";
+        if (data.using_fallback_port && !sessionStorage.getItem("duck_ui_port_banner_dismissed")) {
+          portBannerText.textContent = `พอร์ตเริ่มต้น 42130 ถูกใช้งานอยู่ จึงรันบนพอร์ตสำรอง ${data.port} — แท็บ SQL และประวัติในเบราว์เซอร์ (localStorage) จะแยกตามพอร์ต`;
+          portBanner.classList.add("show");
+        }
         updateSpatialPill(data.spatial_loaded, data.spatial_path);
         currentSchema = data.objects || [];
         renderSchema();
@@ -3617,7 +3764,22 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       }
     });
 
-    // --- Result Table: Sort, Filter, Copy TSV ---
+    // --- Result Table: Sort, Filter, Virtual Scroll, Copy TSV ---
+    const VIRTUAL_ROW_HEIGHT = 29;
+    const VIRTUAL_OVERSCAN = 25;
+    let lastVirtualWindow = { start: -1, end: -1 };
+    let virtualScrollRaf = null;
+    let tableTbodyEl = null;
+
+    function parseSafeSortNumber(val) {
+      const s = val.trim();
+      if (!s || s.length > 15) return NaN;
+      // ไม่ตีความรหัสที่มี 0 นำหน้า (เช่น รหัสไปรษณีย์ / บัตรประชาชน) หรือเลขฐาน 16 เป็นตัวเลข
+      if (/^[+-]?0\d/.test(s)) return NaN;
+      if (!/^[+-]?\d+(?:\.\d+)?$/.test(s)) return NaN;
+      return Number(s);
+    }
+
     function getFilteredSortedRows() {
       if (!lastResult) return [];
       const q = tableFilter.value.trim().toLowerCase();
@@ -3637,20 +3799,98 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
           if (va === null) return 1;
           if (vb === null) return -1;
 
-          const na = va.trim() !== "" ? Number(va) : NaN;
-          const nb = vb.trim() !== "" ? Number(vb) : NaN;
+          const na = parseSafeSortNumber(va);
+          const nb = parseSafeSortNumber(vb);
           if (!Number.isNaN(na) && !Number.isNaN(nb)) {
             return (na - nb) * dir;
           }
-          return va.localeCompare(vb, "th") * dir;
+          return thCollator.compare(va, vb) * dir;
         });
       }
       return rows;
     }
 
+    function renderVirtualRows(force = false) {
+      if (!tableTbodyEl || !lastResult) return;
+      const total = lastRenderedRows.length;
+      const colSpan = Math.max(1, lastResult.columns.length);
+
+      if (total === 0) {
+        if (force || lastVirtualWindow.start !== 0 || lastVirtualWindow.end !== 0) {
+          tableTbodyEl.innerHTML = "";
+          lastVirtualWindow = { start: 0, end: 0 };
+        }
+        return;
+      }
+
+      const viewHeight = tableWrap.clientHeight || 400;
+      const scrollTop = Math.max(0, tableWrap.scrollTop);
+      const start = Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - VIRTUAL_OVERSCAN);
+      const visibleCount = Math.ceil(viewHeight / VIRTUAL_ROW_HEIGHT) + VIRTUAL_OVERSCAN * 2;
+      const end = Math.min(total, start + visibleCount);
+
+      if (!force && start === lastVirtualWindow.start && end === lastVirtualWindow.end) {
+        return;
+      }
+      lastVirtualWindow = { start, end };
+
+      const topHeight = start * VIRTUAL_ROW_HEIGHT;
+      const bottomHeight = (total - end) * VIRTUAL_ROW_HEIGHT;
+      const parts = [];
+
+      if (topHeight > 0) {
+        parts.push(`<tr class="virtual-spacer"><td colspan="${colSpan}" style="height:${topHeight}px"></td></tr>`);
+      }
+
+      for (let rIdx = start; rIdx < end; rIdx++) {
+        const row = lastRenderedRows[rIdx];
+        let rowHtml = `<tr class="data-row">`;
+        for (let cIdx = 0; cIdx < row.length; cIdx++) {
+          const cell = row[cIdx];
+          if (cell === null) {
+            rowHtml += `<td class="null-val" data-r="${rIdx}" data-c="${cIdx}" title="ดับเบิลคลิกเพื่อดูข้อมูลเต็ม">NULL</td>`;
+          } else {
+            const tip = cell.length > 240 ? cell.slice(0, 240) + "..." : cell;
+            rowHtml += `<td data-r="${rIdx}" data-c="${cIdx}" title="${escapeHtml(tip)} (ดับเบิลคลิกเพื่อดูข้อความเต็ม)">${escapeHtml(cell)}</td>`;
+          }
+        }
+        rowHtml += "</tr>";
+        parts.push(rowHtml);
+      }
+
+      if (bottomHeight > 0) {
+        parts.push(`<tr class="virtual-spacer"><td colspan="${colSpan}" style="height:${bottomHeight}px"></td></tr>`);
+      }
+
+      tableTbodyEl.innerHTML = parts.join("");
+    }
+
+    tableWrap.addEventListener("scroll", () => {
+      if (!lastResult || !lastRenderedRows.length) return;
+      if (virtualScrollRaf !== null) return;
+      virtualScrollRaf = requestAnimationFrame(() => {
+        virtualScrollRaf = null;
+        renderVirtualRows(false);
+      });
+    });
+
+    function getTypeBadgeClass(dtype) {
+      const up = (dtype || "").toUpperCase();
+      if (!up) return "";
+      if (up.includes("GEOMETRY") || up.includes("POINT_2D") || up.includes("BOX_2D")) return "type-geom";
+      if (up.includes("STRUCT") || up.includes("MAP") || up.includes("LIST") || up.includes("[]") || up.includes("JSON") || up.includes("UNION")) return "type-complex";
+      if (up.includes("DATE") || up.includes("TIME") || up.includes("INTERVAL")) return "type-date";
+      if (up.includes("BOOL")) return "type-bool";
+      if (up.includes("INT") || up.includes("DOUBLE") || up.includes("FLOAT") || up.includes("DECIMAL") || up.includes("NUMERIC") || up.includes("REAL")) return "type-num";
+      if (up.includes("CHAR") || up.includes("TEXT") || up.includes("STRING") || up.includes("UUID")) return "type-str";
+      return "";
+    }
+
     function renderTable() {
       if (!lastResult || !lastResult.columns.length) {
         lastRenderedRows = [];
+        lastVirtualWindow = { start: -1, end: -1 };
+        tableTbodyEl = null;
         resultTable.innerHTML = "";
         btnCopyTsv.disabled = true;
         return;
@@ -3660,29 +3900,30 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       lastRenderedRows = displayRows;
       btnCopyTsv.disabled = displayRows.length === 0;
 
+      const colTypes = Array.isArray(lastResult.column_types) ? lastResult.column_types : [];
       const thead = "<thead><tr>" +
         lastResult.columns.map((c, idx) => {
           let mark = "";
           if (sortState.colIdx === idx) {
             mark = sortState.dir === 1 ? `<span class="sort-mark">▲</span>` : `<span class="sort-mark">▼</span>`;
           }
-          return `<th data-col="${idx}" title="คลิกเพื่อเรียงลำดับ">${escapeHtml(c)}${mark}</th>`;
+          const dtype = colTypes[idx] || "";
+          const typeCls = getTypeBadgeClass(dtype);
+          const typeHtml = dtype
+            ? `<span class="th-type ${typeCls}">${escapeHtml(dtype)}</span>`
+            : "";
+          const tip = dtype
+            ? `${c} : ${dtype} (คลิกเพื่อเรียงลำดับ)`
+            : `${c} (คลิกเพื่อเรียงลำดับ)`;
+          return `<th data-col="${idx}" title="${escapeHtml(tip)}"><div class="th-inner"><span class="th-title-row"><span class="th-name">${escapeHtml(c)}</span>${mark}</span>${typeHtml}</div></th>`;
         }).join("") +
-        "</tr></thead>";
+        "</tr></thead><tbody></tbody>";
 
-      const tbody = "<tbody>" +
-        displayRows.map((row, rIdx) =>
-          "<tr>" +
-          row.map((cell, cIdx) =>
-            cell === null
-              ? `<td class="null-val" data-r="${rIdx}" data-c="${cIdx}" title="ดับเบิลคลิกเพื่อดูข้อมูลเต็ม">NULL</td>`
-              : `<td data-r="${rIdx}" data-c="${cIdx}" title="${escapeHtml(cell.length > 240 ? cell.slice(0, 240) + "..." : cell)} (ดับเบิลคลิกเพื่อดูข้อความเต็ม)">${escapeHtml(cell)}</td>`
-          ).join("") +
-          "</tr>"
-        ).join("") +
-        "</tbody>";
-
-      resultTable.innerHTML = thead + tbody;
+      resultTable.innerHTML = thead;
+      tableTbodyEl = resultTable.querySelector("tbody");
+      tableWrap.scrollTop = 0;
+      lastVirtualWindow = { start: -1, end: -1 };
+      renderVirtualRows(true);
     }
 
     // --- Cell Inspector Modal ---
@@ -3696,10 +3937,12 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       rawCellInspectorValue = rawVal === null ? "NULL" : String(rawVal);
       cellPrettyMode = false;
 
+      const colType = Array.isArray(lastResult.column_types) ? (lastResult.column_types[colIdx] || "") : "";
+      const typePrefix = colType ? `${colType} • ` : "";
       cellModalTitle.textContent = `${colName} (Row ${rowIdx + 1})`;
       cellModalMeta.textContent = rawVal === null
-        ? "NULL"
-        : `${rawCellInspectorValue.length.toLocaleString()} ตัวอักษร`;
+        ? `${typePrefix}NULL`
+        : `${typePrefix}${rawCellInspectorValue.length.toLocaleString()} ตัวอักษร`;
       cellInspectorText.value = rawCellInspectorValue;
 
       let looksJson = false;
@@ -3926,7 +4169,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       [
         btnRun, btnStop, btnPick, btnAddView, btnAddExcel, btnAddGis, btnAddFolder, btnClearAll,
         btnRefreshSchema, btnOpenDb, btnSaveDb, btnResetMem, btnOpenSql, btnSaveSql,
-        btnExportFull, btnExit, spatialPill, sqlStatusPill, ramPill, gisEncoding, btnCustomSnippets
+        btnExportFull, btnExit, btnCountRows, spatialPill, sqlStatusPill, ramPill, gisEncoding, btnCustomSnippets
       ].forEach(b => { b.disabled = true; });
     }
 
@@ -3948,24 +4191,31 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
         if (!res.ok) {
           setStatus(`Error: ${data.error}`, "error");
           lastResult = null;
+          btnCountRows.style.display = "none";
           renderTable();
           return;
         }
 
         lastResult = data;
+        lastExecutedSql = sql;
+        lastQueryLabelPrefix = labelPrefix;
         sortState = { colIdx: -1, dir: 0 };
         tableFilter.value = "";
         renderTable();
 
-        const totalRows = typeof data.total_row_count === "number" ? data.total_row_count : data.row_count;
+        const hasExactTotal = typeof data.total_row_count === "number";
+        const totalRows = hasExactTotal ? data.total_row_count : data.row_count;
         const totalCols = typeof data.col_count === "number" ? data.col_count : (data.columns ? data.columns.length : 0);
-        const truncText = data.truncated
-          ? ` (showing ${formatCountUnit(data.row_count, "row", "rows")} — กด Export Full เพื่อบันทึกทั้งหมด)`
-          : "";
+        btnCountRows.style.display = data.truncated ? "inline-block" : "none";
+        btnCountRows.disabled = false;
+
+        const rowSummary = data.truncated && !hasExactTotal
+          ? `แสดง ${formatCountUnit(data.row_count, "row", "rows")} แรก (มีข้อมูลเพิ่มเติม — กด "นับแถวทั้งหมด" หรือ Export Full)`
+          : formatCountUnit(totalRows, "row", "rows");
         const multiText = data.statements_executed > 1 ? ` (${data.statements_executed} คำสั่ง)` : "";
         const prefix = labelPrefix ? `${labelPrefix} • ` : "";
         setStatus(
-          `${prefix}สำเร็จ${multiText}: ${formatCountUnit(totalRows, "row", "rows")} × ${formatCountUnit(totalCols, "column", "columns")}${truncText} • ใช้เวลา ${data.elapsed_ms} ms`,
+          `${prefix}สำเร็จ${multiText}: ${rowSummary} × ${formatCountUnit(totalCols, "column", "columns")} • ใช้เวลา ${data.elapsed_ms} ms`,
           "ok"
         );
 
@@ -4024,140 +4274,238 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       }
     });
 
+    btnDismissPortBanner.addEventListener("click", () => {
+      portBanner.classList.remove("show");
+      sessionStorage.setItem("duck_ui_port_banner_dismissed", "1");
+    });
+
+    btnCountRows.addEventListener("click", async () => {
+      if (!lastExecutedSql || !lastResult) return;
+      btnCountRows.disabled = true;
+      setBusy(true);
+      setStatus("กำลังนับจำนวนแถวทั้งหมดของคิวรีนี้...");
+      try {
+        const res = await fetch("/api/count-rows", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sql: lastExecutedSql }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`นับจำนวนแถวไม่สำเร็จ: ${data.error}`, "error");
+          btnCountRows.disabled = false;
+          return;
+        }
+        lastResult.total_row_count = data.total_row_count;
+        btnCountRows.style.display = "none";
+        const totalCols = lastResult.col_count || lastResult.columns.length;
+        const prefix = lastQueryLabelPrefix ? `${lastQueryLabelPrefix} • ` : "";
+        setStatus(
+          `${prefix}รวมทั้งหมด ${formatCountUnit(data.total_row_count, "row", "rows")} × ${formatCountUnit(totalCols, "column", "columns")} (แสดง ${formatCountUnit(lastResult.row_count, "row", "rows")} แรก) • นับใน ${data.elapsed_ms} ms`,
+          "ok"
+        );
+      } catch (err) {
+        setStatus(`นับจำนวนแถวล้มเหลว: ${err.message}`, "error");
+        btnCountRows.disabled = false;
+      } finally {
+        setBusy(false);
+      }
+    });
+
     btnPick.addEventListener("click", async () => {
-      const res = await fetch("/api/pick-files", { method: "POST" });
-      const data = await res.json();
-      if (data.suggested_sql) {
-        setEditorSql(data.suggested_sql);
-        runQuery();
+      try {
+        const res = await fetch("/api/pick-files", { method: "POST" });
+        const data = await res.json();
+        if (data.suggested_sql) {
+          setEditorSql(data.suggested_sql);
+          runQuery();
+        }
+      } catch (err) {
+        setStatus(`เลือกไฟล์ไม่สำเร็จ: ${err.message}`, "error");
       }
     });
 
     btnAddView.addEventListener("click", async () => {
+      setBusy(true);
       setStatus("กำลังเลือกไฟล์และโหลดเข้า DuckDB...");
-      const res = await fetch("/api/create-views", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ encoding: gisEncoding.value }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`โหลดไฟล์ไม่สำเร็จ: ${data.error}`, "error");
-        return;
-      }
-      if (data.created && data.created.length > 0) {
-        await loadSchema();
-        if (data.suggested_sql) {
-          setEditorSql(data.suggested_sql);
-          await executeSqlDirect(data.suggested_sql, data.detail || "", true);
+      try {
+        const res = await fetch("/api/create-views", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ encoding: gisEncoding.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`โหลดไฟล์ไม่สำเร็จ: ${data.error}`, "error");
+          return;
         }
-      } else {
-        setStatus("ยกเลิกการเลือกไฟล์");
+        if (data.created && data.created.length > 0) {
+          await loadSchema();
+          if (data.suggested_sql) {
+            setEditorSql(data.suggested_sql);
+            await executeSqlDirect(data.suggested_sql, data.detail || "", true);
+          }
+        } else {
+          setStatus("ยกเลิกการเลือกไฟล์");
+        }
+      } catch (err) {
+        setStatus(`โหลดไฟล์ล้มเหลว: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
       }
     });
 
     btnAddExcel.addEventListener("click", async () => {
+      setBusy(true);
       setStatus("กำลังเลือกและนำเข้าไฟล์ Excel (Offline)...");
-      const res = await fetch("/api/import-excel", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`นำเข้า Excel ไม่สำเร็จ: ${data.error}`, "error");
-        return;
-      }
-      if (data.created && data.created.length > 0) {
-        await loadSchema();
-        if (data.suggested_sql) {
-          setEditorSql(data.suggested_sql);
-          await executeSqlDirect(data.suggested_sql, data.detail || "Excel Import", true);
+      try {
+        const res = await fetch("/api/import-excel", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`นำเข้า Excel ไม่สำเร็จ: ${data.error}`, "error");
+          return;
         }
-      } else {
-        setStatus("ยกเลิกการนำเข้า Excel");
+        if (data.created && data.created.length > 0) {
+          await loadSchema();
+          if (data.suggested_sql) {
+            setEditorSql(data.suggested_sql);
+            await executeSqlDirect(data.suggested_sql, data.detail || "Excel Import", true);
+          }
+        } else {
+          setStatus("ยกเลิกการนำเข้า Excel");
+        }
+      } catch (err) {
+        setStatus(`นำเข้า Excel ล้มเหลว: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
       }
     });
 
     btnAddGis.addEventListener("click", async () => {
+      setBusy(true);
       setStatus("กำลังเลือกและโหลดไฟล์ GIS (.shp / .geojson / .gpkg / .kml)...");
-      const res = await fetch("/api/import-gis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ encoding: gisEncoding.value }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`โหลดไฟล์ GIS ไม่สำเร็จ: ${data.error}`, "error");
-        return;
-      }
-      if (data.created && data.created.length > 0) {
-        await loadSchema();
-        if (data.suggested_sql) {
-          setEditorSql(data.suggested_sql);
-          await executeSqlDirect(data.suggested_sql, data.detail || "GIS Import", true);
+      try {
+        const res = await fetch("/api/import-gis", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ encoding: gisEncoding.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`โหลดไฟล์ GIS ไม่สำเร็จ: ${data.error}`, "error");
+          return;
         }
-      } else {
-        setStatus("ยกเลิกการเลือกไฟล์ GIS");
+        if (data.created && data.created.length > 0) {
+          await loadSchema();
+          if (data.suggested_sql) {
+            setEditorSql(data.suggested_sql);
+            await executeSqlDirect(data.suggested_sql, data.detail || "GIS Import", true);
+          }
+        } else {
+          setStatus("ยกเลิกการเลือกไฟล์ GIS");
+        }
+      } catch (err) {
+        setStatus(`โหลดไฟล์ GIS ล้มเหลว: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
       }
     });
 
     btnAddFolder.addEventListener("click", async () => {
+      setBusy(true);
       setStatus("กำลังเลือกโฟลเดอร์และสแกนไฟล์...");
-      const res = await fetch("/api/create-folder-view", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`โหลดโฟลเดอร์ไม่สำเร็จ: ${data.error}`, "error");
-        return;
-      }
-      if (data.created && data.created.length > 0) {
-        await loadSchema();
-        if (data.suggested_sql) {
-          setEditorSql(data.suggested_sql);
-          await executeSqlDirect(data.suggested_sql, data.detail || "Folder View", true);
+      try {
+        const res = await fetch("/api/create-folder-view", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`โหลดโฟลเดอร์ไม่สำเร็จ: ${data.error}`, "error");
+          return;
         }
-      } else {
-        setStatus("ยกเลิกการเลือกโฟลเดอร์");
+        if (data.created && data.created.length > 0) {
+          await loadSchema();
+          if (data.suggested_sql) {
+            setEditorSql(data.suggested_sql);
+            await executeSqlDirect(data.suggested_sql, data.detail || "Folder View", true);
+          }
+        } else {
+          setStatus("ยกเลิกการเลือกโฟลเดอร์");
+        }
+      } catch (err) {
+        setStatus(`โหลดโฟลเดอร์ล้มเหลว: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
       }
     });
 
     btnOpenDb.addEventListener("click", async () => {
-      const res = await fetch("/api/db/open", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`เปิดฐานข้อมูลไม่สำเร็จ: ${data.error}`, "error");
-        return;
-      }
-      setStatus(data.message, data.cancelled ? "" : "ok");
-      if (!data.cancelled) {
-        lastResult = null;
-        renderTable();
-        await loadSchema();
+      setBusy(true);
+      try {
+        const res = await fetch("/api/db/open", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`เปิดฐานข้อมูลไม่สำเร็จ: ${data.error}`, "error");
+          return;
+        }
+        setStatus(data.message, data.cancelled ? "" : "ok");
+        if (!data.cancelled) {
+          lastResult = null;
+          btnCountRows.style.display = "none";
+          renderTable();
+          await loadSchema();
+        }
+      } catch (err) {
+        setStatus(`เปิดฐานข้อมูลล้มเหลว: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
       }
     });
 
-    btnSaveDb.addEventListener("click", async () => {
+    async function saveDbFileAction() {
+      setBusy(true);
       setStatus("กำลังบันทึกฐานข้อมูล .duckdb...");
-      const res = await fetch("/api/db/save", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`บันทึกฐานข้อมูลไม่สำเร็จ: ${data.error}`, "error");
-        return;
+      try {
+        const res = await fetch("/api/db/save", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`บันทึกฐานข้อมูลไม่สำเร็จ: ${data.error}`, "error");
+          return false;
+        }
+        setStatus(data.message, data.cancelled ? "" : "ok");
+        if (!data.cancelled) {
+          await loadSchema();
+          return true;
+        }
+        return false;
+      } catch (err) {
+        setStatus(`บันทึกฐานข้อมูลล้มเหลว: ${err.message}`, "error");
+        return false;
+      } finally {
+        setBusy(false);
       }
-      setStatus(data.message, data.cancelled ? "" : "ok");
-      if (!data.cancelled) {
-        await loadSchema();
-      }
-    });
+    }
+
+    btnSaveDb.addEventListener("click", saveDbFileAction);
 
     btnResetMem.addEventListener("click", async () => {
       if (!confirm("ต้องการสลับกลับไปใช้ฐานข้อมูล :memory: เปล่าๆ ใช่ไหม?")) return;
-      const res = await fetch("/api/db/memory", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus(`สลับไม่สำเร็จ: ${data.error}`, "error");
-        return;
+      setBusy(true);
+      try {
+        const res = await fetch("/api/db/memory", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(`สลับไม่สำเร็จ: ${data.error}`, "error");
+          return;
+        }
+        lastResult = null;
+        btnCountRows.style.display = "none";
+        renderTable();
+        setStatus(data.message, "ok");
+        await loadSchema();
+      } catch (err) {
+        setStatus(`สลับไม่สำเร็จ: ${err.message}`, "error");
+      } finally {
+        setBusy(false);
       }
-      lastResult = null;
-      renderTable();
-      setStatus(data.message, "ok");
-      await loadSchema();
     });
 
     btnRefreshSchema.addEventListener("click", loadSchema);
@@ -4179,6 +4527,7 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
           return;
         }
         lastResult = null;
+        btnCountRows.style.display = "none";
         renderTable();
         setStatus(`ลบทั้งหมดเรียบร้อย (${data.dropped} รายการ)`, "ok");
         await loadSchema();
@@ -4187,26 +4536,115 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
       }
     });
 
-    btnExit.addEventListener("click", async () => {
+    // --- Unsaved :memory: Warning & Graceful Exit ---
+    function hasUnsavedMemoryObjects() {
+      return !currentDbPath && currentSchema.length > 0;
+    }
+
+    function openExitModal() {
+      exitModalDesc.innerHTML =
+        `ฐานข้อมูลปัจจุบันเป็นแบบ <code>:memory:</code> และมี <b>${currentSchema.length}</b> Table/View อยู่ ` +
+        `หากปิดโปรแกรมตอนนี้ข้อมูลทั้งหมดใน Session จะหายไป ต้องการบันทึกเป็นไฟล์ <code>.duckdb</code> ก่อนหรือไม่?`;
+      exitModal.classList.add("open");
+    }
+
+    function closeExitModal() {
+      exitModal.classList.remove("open");
+    }
+
+    async function performShutdown() {
+      saveTabs(true);
+      manualShutdownRequested = true;
+      closeExitModal();
       try { await fetch("/api/shutdown", { method: "POST" }); } catch {}
+    }
+
+    btnExit.addEventListener("click", () => {
+      if (hasUnsavedMemoryObjects()) {
+        openExitModal();
+      } else {
+        performShutdown();
+      }
+    });
+    btnCloseExitModal.addEventListener("click", closeExitModal);
+    btnExitCancel.addEventListener("click", closeExitModal);
+    exitModal.addEventListener("click", (e) => {
+      if (e.target === exitModal) closeExitModal();
+    });
+    btnExitForce.addEventListener("click", performShutdown);
+    btnExitSaveFirst.addEventListener("click", async () => {
+      closeExitModal();
+      const saved = await saveDbFileAction();
+      if (saved && confirm("บันทึกไฟล์ .duckdb เรียบร้อยแล้ว ต้องการปิดโปรแกรมเลยหรือไม่?")) {
+        performShutdown();
+      }
     });
 
-    // --- WebSocket Lifecycle ---
+    window.addEventListener("beforeunload", (e) => {
+      saveTabs(true);
+      if (!serverOffline && !manualShutdownRequested && hasUnsavedMemoryObjects()) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+
+    // --- WebSocket Lifecycle with Exponential-Backoff Auto-Reconnect ---
+    let lifecycleWs = null;
+    let wsReconnectAttempt = 0;
+    let wsReconnectTimer = null;
+    const WS_MAX_RECONNECT_ATTEMPTS = 12;
+
+    function markServerClosed() {
+      clearTimeout(wsReconnectTimer);
+      connPill.textContent = "● ปิดโปรแกรมแล้ว";
+      connPill.className = "pill offline";
+      document.title = "[ปิดแล้ว] DuckDB Local";
+      setStatus("โปรแกรมปิดทำงานเรียบร้อยแล้ว สามารถปิดแท็บนี้ได้เลย", "error");
+      disableAllControls();
+    }
+
     function connectLifecycleSocket() {
+      if (serverOffline) return;
+      clearTimeout(wsReconnectTimer);
+
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(`${proto}//${location.host}/api/ws`);
+      lifecycleWs = ws;
 
       ws.addEventListener("open", () => {
+        const wasReconnecting = wsReconnectAttempt > 0;
+        wsReconnectAttempt = 0;
         connPill.textContent = "● Online";
         connPill.className = "pill online";
+        document.title = "DuckDB Local Client";
+        if (wasReconnecting) {
+          setStatus("เชื่อมต่อกับโปรแกรมกลับมาสำเร็จแล้ว", "ok");
+          loadSchema();
+          refreshResources();
+        }
       });
 
-      ws.addEventListener("close", () => {
-        connPill.textContent = "● ปิดโปรแกรมแล้ว";
-        connPill.className = "pill offline";
-        document.title = "[ปิดแล้ว] DuckDB Local";
-        setStatus("โปรแกรมปิดทำงานเรียบร้อยแล้ว สามารถปิดแท็บนี้ได้เลย", "error");
-        disableAllControls();
+      ws.addEventListener("close", (ev) => {
+        if (lifecycleWs !== ws) return;
+        const isCleanServerShutdown =
+          manualShutdownRequested || (ev.code === 1000 && ev.reason === "server_shutdown");
+
+        if (isCleanServerShutdown) {
+          markServerClosed();
+          return;
+        }
+
+        if (wsReconnectAttempt >= WS_MAX_RECONNECT_ATTEMPTS) {
+          markServerClosed();
+          return;
+        }
+
+        wsReconnectAttempt += 1;
+        const delayMs = Math.min(5000, 500 * Math.pow(2, wsReconnectAttempt - 1));
+        connPill.textContent = `● กำลังเชื่อมต่อใหม่... (${wsReconnectAttempt}/${WS_MAX_RECONNECT_ATTEMPTS})`;
+        connPill.className = "pill reconnecting";
+        setStatus(`การเชื่อมต่อขาดหาย กำลังเชื่อมต่อใหม่อัตโนมัติใน ${(delayMs / 1000).toFixed(1)} วินาที...`);
+        wsReconnectTimer = setTimeout(connectLifecycleSocket, delayMs);
       });
     }
 
