@@ -868,11 +868,12 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "duck_ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "calamine",
  "duckdb",
+ "getrandom 0.2.17",
  "mime_guess",
  "open",
  "raw-window-handle",
