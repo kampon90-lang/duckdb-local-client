@@ -806,12 +806,51 @@
       display: flex;
       height: 220px;
       min-height: 110px;
-      max-height: 62vh;
-      resize: vertical;
+      max-height: 80vh;
       overflow: hidden;
       background: #0d0f13;
-      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
+    }
+    .editor-resizer {
+      height: 7px;
+      background: #14171e;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      cursor: row-resize;
+      flex-shrink: 0;
+      position: relative;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .editor-resizer::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 44px;
+      height: 3px;
+      border-radius: 999px;
+      background: #3b4254;
+      transition: background 0.15s, width 0.15s;
+    }
+    .editor-resizer:hover,
+    .editor-resizer.dragging {
+      background: #1f2533;
+      border-color: #475569;
+    }
+    .editor-resizer:hover::after,
+    .editor-resizer.dragging::after {
+      background: var(--accent);
+      width: 64px;
+    }
+    body.resizing-editor,
+    body.resizing-editor * {
+      cursor: row-resize !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
     }
     .line-gutter {
       min-width: 44px;
@@ -1137,7 +1176,7 @@
         </div>
       </div>
 
-      <div class="editor-shell">
+      <div id="editorShell" class="editor-shell">
         <div id="lineGutter" class="line-gutter" aria-hidden="true">1</div>
         <div class="editor-code-wrap">
           <pre id="hlBackdrop" class="hl-backdrop" aria-hidden="true"></pre>
@@ -1152,6 +1191,7 @@
           ></textarea>
         </div>
       </div>
+      <div id="editorResizer" class="editor-resizer" role="separator" aria-orientation="horizontal" title="ลากขึ้น-ลงเพื่อปรับขนาดช่องเขียน SQL (ดับเบิลคลิกเพื่อรีเซ็ต)"></div>
 
       <div class="result-bar">
         <div id="statusBar" class="status-text">พร้อมใช้งาน • Ctrl+Enter รัน • Alt+F จัดรูปแบบ • Ctrl+/ Comment • Ctrl+S บันทึก .sql</div>
@@ -1296,6 +1336,9 @@
   </div>
 
   <script>
+    const workspaceEl = document.querySelector("main.workspace");
+    const editorShell = document.getElementById("editorShell");
+    const editorResizer = document.getElementById("editorResizer");
     const sqlInput = document.getElementById("sqlInput");
     const hlBackdrop = document.getElementById("hlBackdrop");
     const lineGutter = document.getElementById("lineGutter");
@@ -2894,6 +2937,82 @@ WITH (FORMAT GDAL, DRIVER 'KML');`,
     applyFontSize(fontSize);
     btnFontDown.addEventListener("click", () => applyFontSize(fontSize - 1));
     btnFontUp.addEventListener("click", () => applyFontSize(fontSize + 1));
+
+    // --- Cross-Platform SQL Editor Vertical Resizer (macOS / Windows / Linux) ---
+    const DEFAULT_EDITOR_HEIGHT = 220;
+    const MIN_EDITOR_HEIGHT = 110;
+
+    function getMaxEditorHeight() {
+      const wsHeight = workspaceEl ? workspaceEl.clientHeight : window.innerHeight;
+      return Math.max(MIN_EDITOR_HEIGHT + 40, Math.min(Math.floor(window.innerHeight * 0.8), wsHeight - 140));
+    }
+
+    function applyEditorHeight(heightPx, persist = true) {
+      const clamped = Math.max(MIN_EDITOR_HEIGHT, Math.min(Math.round(heightPx), getMaxEditorHeight()));
+      editorShell.style.height = `${clamped}px`;
+      if (persist) {
+        localStorage.setItem("duck_ui_editor_height", String(clamped));
+      }
+      syncScroll();
+    }
+
+    const savedEditorHeight = Number(localStorage.getItem("duck_ui_editor_height"));
+    if (Number.isFinite(savedEditorHeight) && savedEditorHeight >= MIN_EDITOR_HEIGHT) {
+      applyEditorHeight(savedEditorHeight, false);
+    }
+
+    let isResizingEditor = false;
+    let resizeStartY = 0;
+    let resizeStartHeight = DEFAULT_EDITOR_HEIGHT;
+    let activeResizePointerId = null;
+
+    function stopEditorResize() {
+      if (!isResizingEditor) return;
+      isResizingEditor = false;
+      editorResizer.classList.remove("dragging");
+      document.body.classList.remove("resizing-editor");
+      if (activeResizePointerId !== null) {
+        try { editorResizer.releasePointerCapture(activeResizePointerId); } catch {}
+        activeResizePointerId = null;
+      }
+      const finalHeight = editorShell.getBoundingClientRect().height;
+      localStorage.setItem("duck_ui_editor_height", String(Math.round(finalHeight)));
+      syncScroll();
+    }
+
+    editorResizer.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      hideAutocomplete();
+      isResizingEditor = true;
+      resizeStartY = e.clientY;
+      resizeStartHeight = editorShell.getBoundingClientRect().height;
+      activeResizePointerId = e.pointerId;
+      editorResizer.classList.add("dragging");
+      document.body.classList.add("resizing-editor");
+      try { editorResizer.setPointerCapture(e.pointerId); } catch {}
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!isResizingEditor) return;
+      e.preventDefault();
+      const deltaY = e.clientY - resizeStartY;
+      applyEditorHeight(resizeStartHeight + deltaY, false);
+    });
+
+    window.addEventListener("pointerup", stopEditorResize);
+    window.addEventListener("pointercancel", stopEditorResize);
+
+    editorResizer.addEventListener("dblclick", () => {
+      applyEditorHeight(DEFAULT_EDITOR_HEIGHT, true);
+    });
+
+    window.addEventListener("resize", () => {
+      const currentH = editorShell.getBoundingClientRect().height;
+      if (currentH > getMaxEditorHeight()) {
+        applyEditorHeight(currentH, false);
+      }
+    });
 
     // --- Selection-aware SQL helper ---
     function getEffectiveSql() {
