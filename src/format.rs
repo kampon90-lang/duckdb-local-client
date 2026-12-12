@@ -245,11 +245,7 @@ fn describe_columns_from_sql(conn: &Connection, desc_sql: &str) -> Option<Vec<(S
         let dtype = row.get::<_, String>(1).ok()?;
         cols.push((name, dtype));
     }
-    if cols.is_empty() {
-        None
-    } else {
-        Some(cols)
-    }
+    if cols.is_empty() { None } else { Some(cols) }
 }
 
 /// Inspects the query schema via `DESCRIBE`, returning `(exec_sql, column_types)`.
@@ -339,7 +335,10 @@ mod tests {
             "2024-05-01 13:45:00"
         );
         assert_eq!(
-            format_time64(TimeUnit::Microsecond, (9 * 3600 + 5 * 60 + 3) * 1_000_000 + 250_000),
+            format_time64(
+                TimeUnit::Microsecond,
+                (9 * 3600 + 5 * 60 + 3) * 1_000_000 + 250_000
+            ),
             "09:05:03.25"
         );
     }
@@ -347,7 +346,10 @@ mod tests {
     #[test]
     fn format_interval_variants() {
         assert_eq!(format_interval(0, 3, 0), "3 days");
-        assert_eq!(format_interval(14, 1, 3_661_000_000_000), "1 year 2 months 1 day 01:01:01");
+        assert_eq!(
+            format_interval(14, 1, 3_661_000_000_000),
+            "1 year 2 months 1 day 01:01:01"
+        );
         assert_eq!(format_interval(0, 0, 0), "00:00:00");
     }
 

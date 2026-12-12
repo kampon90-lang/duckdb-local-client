@@ -185,8 +185,25 @@ mod tests {
             .await
             .unwrap();
         stream.write_all(raw_request.as_bytes()).await.unwrap();
+
         let mut buf = Vec::new();
-        let _ = stream.read_to_end(&mut buf).await;
+        let mut chunk = [0u8; 1024];
+        let read_headers = async {
+            loop {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), read_headers)
+            .await
+            .expect("timed out waiting for HTTP response headers");
+
         String::from_utf8_lossy(&buf).into_owned()
     }
 
@@ -202,7 +219,10 @@ mod tests {
             ),
         )
         .await;
-        assert!(resp1.starts_with("HTTP/1.1 403"), "expected 403, got: {resp1}");
+        assert!(
+            resp1.starts_with("HTTP/1.1 403"),
+            "expected 403, got: {resp1}"
+        );
 
         // 2. DNS rebinding / bad Host header -> 403
         let resp2 = send_raw_http(
@@ -213,7 +233,10 @@ mod tests {
             ),
         )
         .await;
-        assert!(resp2.starts_with("HTTP/1.1 403"), "expected 403, got: {resp2}");
+        assert!(
+            resp2.starts_with("HTTP/1.1 403"),
+            "expected 403, got: {resp2}"
+        );
 
         // 3. Direct GET / without token or cookie -> 403
         let resp3 = send_raw_http(
@@ -221,7 +244,10 @@ mod tests {
             &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
         )
         .await;
-        assert!(resp3.starts_with("HTTP/1.1 403"), "expected 403, got: {resp3}");
+        assert!(
+            resp3.starts_with("HTTP/1.1 403"),
+            "expected 403, got: {resp3}"
+        );
 
         // 4. WebSocket upgrade from foreign Origin -> 403
         let resp4 = send_raw_http(
@@ -232,7 +258,10 @@ mod tests {
             ),
         )
         .await;
-        assert!(resp4.starts_with("HTTP/1.1 403"), "expected 403, got: {resp4}");
+        assert!(
+            resp4.starts_with("HTTP/1.1 403"),
+            "expected 403, got: {resp4}"
+        );
 
         // 5. Valid token in query string -> 303 redirect + Set-Cookie HttpOnly SameSite=Strict
         let resp5 = send_raw_http(
@@ -242,7 +271,10 @@ mod tests {
             ),
         )
         .await;
-        assert!(resp5.starts_with("HTTP/1.1 303"), "expected 303, got: {resp5}");
+        assert!(
+            resp5.starts_with("HTTP/1.1 303"),
+            "expected 303, got: {resp5}"
+        );
         let lower5 = resp5.to_ascii_lowercase();
         assert!(lower5.contains("httponly") && lower5.contains("samesite=strict"));
 
@@ -255,7 +287,10 @@ mod tests {
             ),
         )
         .await;
-        assert!(resp6.starts_with("HTTP/1.1 200"), "expected 200, got: {resp6}");
+        assert!(
+            resp6.starts_with("HTTP/1.1 200"),
+            "expected 200, got: {resp6}"
+        );
 
         let _ = shutdown_tx.send(true);
     }

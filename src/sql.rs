@@ -272,7 +272,9 @@ pub fn wrap_for_copy(target_sql: &str) -> Result<String, String> {
 pub fn is_ddl_statement(sql: &str) -> bool {
     matches!(
         first_sql_keyword(sql).as_deref(),
-        Some("CREATE" | "DROP" | "ALTER" | "ATTACH" | "DETACH" | "USE" | "SET" | "LOAD" | "INSTALL")
+        Some(
+            "CREATE" | "DROP" | "ALTER" | "ATTACH" | "DETACH" | "USE" | "SET" | "LOAD" | "INSTALL"
+        )
     )
 }
 
@@ -381,7 +383,9 @@ mod tests {
     #[test]
     fn has_executable_sql_rejects_comments_only() {
         assert!(!has_executable_sql("   \n\t  "));
-        assert!(!has_executable_sql("-- just comment\n/* block /* nested */ */"));
+        assert!(!has_executable_sql(
+            "-- just comment\n/* block /* nested */ */"
+        ));
         assert!(has_executable_sql("-- comment\nSELECT 1"));
     }
 

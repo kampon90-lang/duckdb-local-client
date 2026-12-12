@@ -152,7 +152,11 @@ fn parse_iso_timestamp_micros(raw: &str) -> Option<i64> {
         }
         secs_of_day = h * 3600 + m * 60 + sec;
         if let Some(frac) = frac_opt {
-            let digits: String = frac.chars().take_while(|c| c.is_ascii_digit()).take(6).collect();
+            let digits: String = frac
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .take(6)
+                .collect();
             if !digits.is_empty() {
                 let padded = format!("{digits:0<6}");
                 micros_frac = padded.parse().ok()?;
@@ -201,10 +205,7 @@ pub fn infer_column_type(rows: &[&[Data]], col_idx: usize) -> InferredColType {
             Data::Float(f) => {
                 if !f.is_finite() {
                     InferredColType::Varchar
-                } else if f.fract() == 0.0
-                    && *f >= (i64::MIN as f64)
-                    && *f <= (i64::MAX as f64)
-                {
+                } else if f.fract() == 0.0 && *f >= (i64::MIN as f64) && *f <= (i64::MAX as f64) {
                     InferredColType::BigInt
                 } else {
                     InferredColType::Double
@@ -433,15 +434,13 @@ pub fn import_excel_workbook(conn: &Connection, path: &str) -> Result<ExcelImpor
                                 Value::Null
                             }
                         },
-                        InferredColType::Timestamp => {
-                            match convert_cell_to_timestamp_value(cell) {
-                                Some(val) => val,
-                                None => {
-                                    invalid_date_counts[i] += 1;
-                                    Value::Null
-                                }
+                        InferredColType::Timestamp => match convert_cell_to_timestamp_value(cell) {
+                            Some(val) => val,
+                            None => {
+                                invalid_date_counts[i] += 1;
+                                Value::Null
                             }
-                        }
+                        },
                         InferredColType::Empty | InferredColType::Varchar => {
                             Value::Text(cell_to_display_string(cell))
                         }

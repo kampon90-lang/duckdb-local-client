@@ -21,9 +21,10 @@ use crate::{
         read_resource_status,
     },
     dialogs::{
-        pick_csv_files_native, pick_data_files_native, pick_db_file_native, pick_excel_files_native,
-        pick_folder_native, pick_gis_files_native, pick_save_db_path_native, pick_save_path_native,
-        pick_save_sql_path_native, pick_sql_file_native,
+        pick_csv_files_native, pick_data_files_native, pick_db_file_native,
+        pick_excel_files_native, pick_folder_native, pick_gis_files_native,
+        pick_save_db_path_native, pick_save_path_native, pick_save_sql_path_native,
+        pick_sql_file_native,
     },
     error::{AppError, AppResult, run_blocking, run_blocking_json},
     excel::{export_to_xlsx, import_excel_workbook, is_excel_path},
@@ -470,9 +471,7 @@ pub async fn import_gis_files(
     .await
 }
 
-pub async fn import_excel_files(
-    State(state): State<AppState>,
-) -> AppResult<CreateViewsResponse> {
+pub async fn import_excel_files(State(state): State<AppState>) -> AppResult<CreateViewsResponse> {
     let paths = tokio::task::spawn_blocking(pick_excel_files_native)
         .await
         .unwrap_or_default();
@@ -1070,8 +1069,8 @@ pub async fn open_sql_file() -> AppResult<OpenSqlResponse> {
 
     let path_clone = path.clone();
     let (filename, content) = run_blocking(move || {
-        let raw = std::fs::read_to_string(&path_clone)
-            .map_err(|e| format!("อ่านไฟล์ SQL ไม่สำเร็จ: {e}"))?;
+        let raw =
+            std::fs::read_to_string(&path_clone).map_err(|e| format!("อ่านไฟล์ SQL ไม่สำเร็จ: {e}"))?;
         let clean = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw).to_string();
         let filename = Path::new(&path_clone)
             .file_name()
@@ -1175,7 +1174,9 @@ pub async fn get_snippets() -> AppResult<SnippetsResponse> {
     .await
 }
 
-pub async fn save_snippets(Json(req): Json<SaveSnippetsRequest>) -> AppResult<SaveSnippetsResponse> {
+pub async fn save_snippets(
+    Json(req): Json<SaveSnippetsRequest>,
+) -> AppResult<SaveSnippetsResponse> {
     run_blocking_json(move || {
         let path = snippets_file_path();
         let path_str = path.to_string_lossy().replace('\\', "/");

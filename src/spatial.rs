@@ -292,7 +292,10 @@ mod tests {
 
     #[test]
     fn detect_gis_encoding_respects_explicit_and_non_dbf() {
-        assert_eq!(detect_gis_encoding("map.geojson", Some("WINDOWS-874")), None);
+        assert_eq!(
+            detect_gis_encoding("map.geojson", Some("WINDOWS-874")),
+            None
+        );
         assert_eq!(
             detect_gis_encoding("map.shp", Some("WINDOWS-874")),
             Some("WINDOWS-874".to_string())
