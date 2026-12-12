@@ -1,30 +1,84 @@
-name: Build Release (macOS, Windows & Linux)
+name: CI & Build Release (macOS, Windows & Linux)
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
 
 permissions:
   contents: write
 
 jobs:
+  test:
+    name: Format, Clippy & Unit Tests
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout code (SHA-256 compatible)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            git clone --depth 1 --branch "${GITHUB_HEAD_REF}" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          else
+            git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          fi
+
+      - name: Install Linux Wayland & X11 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: test-linux
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit & integration tests
+        run: cargo test --verbose
+
   build:
+    name: Build (${{ matrix.target_name }})
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
             target_name: macos-apple-silicon
+            rust_target: aarch64-apple-darwin
             bin_name: duck_ui
             asset_name: duck_ui-macos-arm64.tar.gz
+          - os: macos-latest
+            target_name: macos-intel
+            rust_target: x86_64-apple-darwin
+            bin_name: duck_ui
+            asset_name: duck_ui-macos-x64.tar.gz
           - os: windows-latest
             target_name: windows-x64
+            rust_target: ""
             bin_name: duck_ui.exe
             asset_name: duck_ui-windows-x64.zip
           - os: ubuntu-22.04
             target_name: linux-x64
+            rust_target: ""
             bin_name: duck_ui
             asset_name: duck_ui-linux-x64.tar.gz
 
@@ -46,24 +100,39 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        with:
+          key: build-${{ matrix.target_name }}
 
       - name: Build release binary
-        run: cargo build --release
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --release --target "${{ matrix.rust_target }}"
+          else
+            cargo build --release
+          fi
 
       - name: Package (macOS & Linux)
         if: runner.os == 'macOS' || runner.os == 'Linux'
+        shell: bash
         run: |
-          cd target/release
-          tar -czf ../../${{ matrix.asset_name }} ${{ matrix.bin_name }}
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            BIN_DIR="target/${{ matrix.rust_target }}/release"
+          else
+            BIN_DIR="target/release"
+          fi
+          tar -C "$BIN_DIR" -czf "${{ matrix.asset_name }}" "${{ matrix.bin_name }}"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path target/release/${{ matrix.bin_name }} -DestinationPath ${{ matrix.asset_name }}
+          Compress-Archive -Path "target/release/${{ matrix.bin_name }}" -DestinationPath "${{ matrix.asset_name }}"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -71,8 +140,26 @@ jobs:
           name: ${{ matrix.target_name }}
           path: ${{ matrix.asset_name }}
 
+  release:
+    name: Publish GitHub Release & Checksums
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist
+          sha256sum duck_ui-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Publish to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.asset_name }}
+          files: dist/*
