@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod cli;
 mod db;
 mod dialogs;
 mod error;
@@ -24,7 +25,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 
 use crate::{
     auth::{auth_middleware, generate_session_token, static_handler},
@@ -39,15 +40,25 @@ pub fn build_router(state: AppState) -> Router {
     let api_routes = Router::new()
         .route("/ws", get(routes::ws_handler))
         .route("/query", post(routes::run_query))
+        .route("/explain", post(routes::explain_query_handler))
+        .route("/column-profile", post(routes::column_profile_handler))
         .route("/count-rows", post(routes::count_rows))
         .route("/validate", post(routes::validate_sql))
         .route("/export", post(routes::export_query))
+        .route(
+            "/export-multi-xlsx",
+            post(routes::export_multi_sheet_handler),
+        )
         .route("/schema", get(routes::get_schema))
         .route("/view-sql", post(routes::get_view_sql))
         .route("/materialize", post(routes::materialize_view))
+        .route("/table-diff", post(routes::table_diff_handler))
         .route("/spatial/load", post(routes::load_spatial_endpoint))
         .route("/cancel", post(routes::cancel_query))
         .route("/pick-files", post(routes::pick_files))
+        .route("/csv/pick", post(routes::pick_csv_for_wizard))
+        .route("/csv/preview", post(routes::preview_csv_wizard_handler))
+        .route("/csv/create-view", post(routes::create_csv_wizard_view))
         .route("/create-views", post(routes::create_views_from_files))
         .route("/import-excel", post(routes::import_excel_files))
         .route("/import-gis", post(routes::import_gis_files))
@@ -57,6 +68,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/db/open", post(routes::open_db_file))
         .route("/db/save", post(routes::save_db_file))
         .route("/db/memory", post(routes::reset_memory_db))
+        .route("/db/attach", post(routes::attach_db_file))
+        .route("/db/detach", post(routes::detach_db_file))
         .route("/sql/open", post(routes::open_sql_file))
         .route("/sql/save", post(routes::save_sql_file))
         .route("/snippets", get(routes::get_snippets))
@@ -76,8 +89,20 @@ pub fn build_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    match cli::try_run_cli() {
+        cli::CliAction::Exit(code) => std::process::exit(code),
+        cli::CliAction::StartServer => {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("ไม่สามารถสร้าง Tokio runtime ได้");
+            rt.block_on(run_server());
+        }
+    }
+}
+
+async fn run_server() {
     let (listener, using_fallback_port) =
         match tokio::net::TcpListener::bind(("127.0.0.1", PREFERRED_PORT)).await {
             Ok(l) => (l, false),
@@ -94,18 +119,24 @@ async fn main() {
     let resource_cfg = Arc::new(Mutex::new(ResourceConfig::default()));
     let conn = Connection::open_in_memory().expect("ไม่สามารถเปิด DuckDB In-memory ได้");
     init_connection(&conn, &resource_cfg);
+    let meta_conn = conn
+        .try_clone()
+        .expect("ไม่สามารถสร้าง DuckDB metadata connection ได้");
     let interrupt = conn.interrupt_handle();
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let (ws_events_tx, _) = broadcast::channel::<String>(128);
     let session_token = Arc::new(generate_session_token());
     let shutdown_grace_secs = configured_shutdown_grace_secs();
     let startup_timeout_secs = configured_startup_timeout_secs();
 
     let state = AppState {
         conn: Arc::new(Mutex::new(conn)),
+        meta_conn: Arc::new(Mutex::new(meta_conn)),
         interrupt: Arc::new(Mutex::new(interrupt)),
         db_path: Arc::new(Mutex::new(None)),
         resource_cfg,
         shutdown_tx: shutdown_tx.clone(),
+        ws_events_tx,
         active_clients: Arc::new(AtomicUsize::new(0)),
         ever_connected: Arc::new(AtomicBool::new(false)),
         session_token: session_token.clone(),
@@ -114,7 +145,6 @@ async fn main() {
         shutdown_grace_secs,
     };
 
-    // ปิดตัวเองอัตโนมัติหากเปิดโปรแกรมแล้วไม่มีเบราว์เซอร์เชื่อมต่อเข้ามาภายในเวลาที่กำหนด
     let watchdog_state = state.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(startup_timeout_secs)).await;
@@ -150,16 +180,20 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let resource_cfg = Arc::new(Mutex::new(ResourceConfig::default()));
         let conn = Connection::open_in_memory().unwrap();
+        let meta_conn = conn.try_clone().unwrap();
         let interrupt = conn.interrupt_handle();
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let (ws_events_tx, _) = broadcast::channel::<String>(32);
         let token = generate_session_token();
 
         let state = AppState {
             conn: Arc::new(Mutex::new(conn)),
+            meta_conn: Arc::new(Mutex::new(meta_conn)),
             interrupt: Arc::new(Mutex::new(interrupt)),
             db_path: Arc::new(Mutex::new(None)),
             resource_cfg,
             shutdown_tx: shutdown_tx.clone(),
+            ws_events_tx,
             active_clients: Arc::new(AtomicUsize::new(0)),
             ever_connected: Arc::new(AtomicBool::new(false)),
             session_token: Arc::new(token.clone()),
@@ -211,7 +245,6 @@ mod tests {
     async fn security_rejects_unauthenticated_and_cross_site_requests() {
         let (port, token, shutdown_tx) = spawn_test_server().await;
 
-        // 1. POST /api/clear-all without cookie -> 403
         let resp1 = send_raw_http(
             port,
             &format!(
@@ -224,7 +257,6 @@ mod tests {
             "expected 403, got: {resp1}"
         );
 
-        // 2. DNS rebinding / bad Host header -> 403
         let resp2 = send_raw_http(
             port,
             &format!(
@@ -238,7 +270,6 @@ mod tests {
             "expected 403, got: {resp2}"
         );
 
-        // 3. Direct GET / without token or cookie -> 403
         let resp3 = send_raw_http(
             port,
             &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
@@ -249,7 +280,6 @@ mod tests {
             "expected 403, got: {resp3}"
         );
 
-        // 4. WebSocket upgrade from foreign Origin -> 403
         let resp4 = send_raw_http(
             port,
             &format!(
@@ -263,7 +293,6 @@ mod tests {
             "expected 403, got: {resp4}"
         );
 
-        // 5. Valid token in query string -> 303 redirect + Set-Cookie HttpOnly SameSite=Strict
         let resp5 = send_raw_http(
             port,
             &format!(
@@ -278,7 +307,6 @@ mod tests {
         let lower5 = resp5.to_ascii_lowercase();
         assert!(lower5.contains("httponly") && lower5.contains("samesite=strict"));
 
-        // 6. Authenticated request with valid Host + Origin + Cookie -> 200 OK
         let resp6 = send_raw_http(
             port,
             &format!(

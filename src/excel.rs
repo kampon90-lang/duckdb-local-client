@@ -475,10 +475,41 @@ pub fn import_excel_workbook(conn: &Connection, path: &str) -> Result<ExcelImpor
     })
 }
 
-pub fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result<usize, String> {
+pub fn sanitize_excel_sheet_name(raw: &str, used_lower: &mut HashSet<String>) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | '?' | '*' | '[' | ']' | ':' => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('\'').trim();
+    let base = if trimmed.is_empty() { "Sheet" } else { trimmed };
+
+    let trunc = |s: &str, max_chars: usize| -> String { s.chars().take(max_chars).collect() };
+
+    let mut candidate = trunc(base, 31);
+    let mut suffix = 2usize;
+    while !used_lower.insert(candidate.to_lowercase()) {
+        let tag = format!("_{suffix}");
+        let max_base = 31usize.saturating_sub(tag.len());
+        candidate = format!("{}{tag}", trunc(base, max_base));
+        suffix += 1;
+    }
+    candidate
+}
+
+fn write_query_to_worksheet(
+    conn: &Connection,
+    target_sql: &str,
+    worksheet: &mut rust_xlsxwriter::Worksheet,
+    header_fmt: &Format,
+    date_fmt: &Format,
+    ts_fmt: &Format,
+) -> Result<usize, String> {
     const MAX_EXCEL_DATA_ROWS: usize = 1_048_575;
     const MAX_EXCEL_COLS: usize = 16_384;
-    const MAX_SAFE_INT_F64: i64 = 9_007_199_254_740_991; // 2^53 - 1
+    const MAX_SAFE_INT_F64: i64 = 9_007_199_254_740_991;
 
     let exec_sql = maybe_wrap_complex_columns_sql(conn, target_sql);
     let mut stmt = conn.prepare(&exec_sql).map_err(|e| e.to_string())?;
@@ -504,15 +535,9 @@ pub fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result
         })
         .collect();
 
-    let mut workbook = Workbook::new();
-    let worksheet = workbook.add_worksheet();
-    let header_fmt = Format::new().set_bold();
-    let date_fmt = Format::new().set_num_format("yyyy-mm-dd");
-    let ts_fmt = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
-
     for (c, col_name) in columns.iter().enumerate() {
         worksheet
-            .write_string_with_format(0, c as u16, col_name.as_str(), &header_fmt)
+            .write_string_with_format(0, c as u16, col_name.as_str(), header_fmt)
             .map_err(|e| format!("เขียนหัวตาราง Excel ไม่สำเร็จ: {e}"))?;
     }
     let _ = worksheet.set_freeze_panes(1, 0);
@@ -628,7 +653,7 @@ pub fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result
                 Ok(ValueRef::Date32(days)) => {
                     if let Some(serial) = date32_to_excel_serial(days) {
                         worksheet
-                            .write_number_with_format(excel_row, col_idx, serial, &date_fmt)
+                            .write_number_with_format(excel_row, col_idx, serial, date_fmt)
                             .map_err(|e| e.to_string())?;
                     } else {
                         worksheet
@@ -639,7 +664,7 @@ pub fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result
                 Ok(ValueRef::Timestamp(unit, val)) => {
                     if let Some(serial) = timestamp_to_excel_serial(unit, val) {
                         worksheet
-                            .write_number_with_format(excel_row, col_idx, serial, &ts_fmt)
+                            .write_number_with_format(excel_row, col_idx, serial, ts_fmt)
                             .map_err(|e| e.to_string())?;
                     } else {
                         worksheet
@@ -675,11 +700,56 @@ pub fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result
         data_row_count += 1;
     }
 
+    Ok(data_row_count)
+}
+
+pub fn export_to_xlsx(conn: &Connection, target_sql: &str, path: &str) -> Result<usize, String> {
+    let mut workbook = Workbook::new();
+    let worksheet = workbook.add_worksheet();
+    let header_fmt = Format::new().set_bold();
+    let date_fmt = Format::new().set_num_format("yyyy-mm-dd");
+    let ts_fmt = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
+
+    let rows =
+        write_query_to_worksheet(conn, target_sql, worksheet, &header_fmt, &date_fmt, &ts_fmt)?;
     workbook
         .save(path)
         .map_err(|e| format!("บันทึกไฟล์ Excel (.xlsx) ไม่สำเร็จ: {e}"))?;
+    Ok(rows)
+}
 
-    Ok(data_row_count)
+pub fn export_multi_sheet_xlsx(
+    conn: &Connection,
+    sheets: &[(String, String)],
+    path: &str,
+) -> Result<(usize, usize), String> {
+    if sheets.is_empty() {
+        return Err("กรุณาเลือกอย่างน้อย 1 ตาราง/คิวรีสำหรับส่งออก".into());
+    }
+
+    let mut workbook = Workbook::new();
+    let header_fmt = Format::new().set_bold();
+    let date_fmt = Format::new().set_num_format("yyyy-mm-dd");
+    let ts_fmt = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
+    let mut used_names = HashSet::new();
+    let mut total_rows = 0usize;
+
+    for (raw_name, sql) in sheets {
+        let safe_name = sanitize_excel_sheet_name(raw_name, &mut used_names);
+        let worksheet = workbook.add_worksheet();
+        worksheet
+            .set_name(&safe_name)
+            .map_err(|e| format!("ตั้งชื่อชีต \"{safe_name}\" ไม่สำเร็จ: {e}"))?;
+        let written =
+            write_query_to_worksheet(conn, sql, worksheet, &header_fmt, &date_fmt, &ts_fmt)
+                .map_err(|e| format!("ชีต \"{safe_name}\": {e}"))?;
+        total_rows += written;
+    }
+
+    workbook
+        .save(path)
+        .map_err(|e| format!("บันทึกไฟล์ Excel (.xlsx) ไม่สำเร็จ: {e}"))?;
+    Ok((sheets.len(), total_rows))
 }
 
 #[cfg(test)]
@@ -756,6 +826,41 @@ mod tests {
         let sql = "SELECT DATE '2024-05-01' d, TIMESTAMP '2024-05-01 13:45:00' ts, INTERVAL 3 DAY i, [1,2,3] l, {'a': 1} s, 170141183460469231731687303715884105727::HUGEINT h";
         let rows = export_to_xlsx(&conn, sql, out_path.to_str().unwrap()).unwrap();
         assert_eq!(rows, 1);
+        assert!(out_path.is_file());
+        let _ = std::fs::remove_file(&out_path);
+    }
+
+    #[test]
+    fn sanitize_excel_sheet_name_deduplicates_and_cleans() {
+        let mut used = HashSet::new();
+        assert_eq!(
+            sanitize_excel_sheet_name("รายงาน:2026/01[A]", &mut used),
+            "รายงาน_2026_01_A_"
+        );
+        assert_eq!(
+            sanitize_excel_sheet_name("รายงาน:2026/01[A]", &mut used),
+            "รายงาน_2026_01_A__2"
+        );
+        let long = sanitize_excel_sheet_name(&"a".repeat(50), &mut used);
+        assert_eq!(long.chars().count(), 31);
+    }
+
+    #[test]
+    fn export_multi_sheet_xlsx_writes_multiple_tabs() {
+        let conn = Connection::open_in_memory().unwrap();
+        let out_path =
+            std::env::temp_dir().join(format!("duck_ui_multi_xlsx_{}.xlsx", std::process::id()));
+        let sheets = vec![
+            ("Summary".to_string(), "SELECT 1 AS a, 'x' AS b".to_string()),
+            (
+                "Details".to_string(),
+                "SELECT DATE '2024-05-01' AS d, 99 AS n".to_string(),
+            ),
+        ];
+        let (cnt, rows) =
+            export_multi_sheet_xlsx(&conn, &sheets, out_path.to_str().unwrap()).unwrap();
+        assert_eq!(cnt, 2);
+        assert_eq!(rows, 2);
         assert!(out_path.is_file());
         let _ = std::fs::remove_file(&out_path);
     }

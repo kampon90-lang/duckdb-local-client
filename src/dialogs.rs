@@ -426,3 +426,67 @@ pub fn pick_save_sql_path_native(default_name: &str) -> Option<String> {
         ))
     }
 }
+
+pub fn pick_attach_db_file_native() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        run_osascript_single(
+            r#"POSIX path of (choose file with prompt "Attach ฐานข้อมูล (.duckdb, .sqlite, .db)")"#,
+            false,
+        )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        normalize_path(with_rfd_dialog(
+            &[
+                (
+                    "DuckDB / SQLite Database",
+                    &["duckdb", "db", "sqlite", "sqlite3"],
+                ),
+                ("SQLite Database", &["sqlite", "sqlite3", "db"]),
+                ("DuckDB Database", &["duckdb", "db"]),
+            ],
+            None,
+            |d| d.pick_file(),
+        ))
+    }
+}
+
+pub fn pick_single_csv_file_native() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        run_osascript_single(
+            r#"POSIX path of (choose file of type {"public.comma-separated-values-text", "csv", "tsv", "txt"} with prompt "เลือกไฟล์ CSV / TSV สำหรับพรีวิว")"#,
+            false,
+        )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        normalize_path(with_rfd_dialog(
+            &[("CSV / TSV Files", &["csv", "tsv", "txt"])],
+            None,
+            |d| d.pick_file(),
+        ))
+    }
+}
+
+pub fn pick_save_xlsx_path_native() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        run_osascript_single(
+            r#"POSIX path of (choose file name with prompt "บันทึกไฟล์ Excel หลายชีต (.xlsx)" default name "report.xlsx")"#,
+            false,
+        )
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        normalize_path(with_rfd_dialog(
+            &[("Excel Workbook (.xlsx)", &["xlsx"])],
+            Some("report.xlsx"),
+            |d| d.save_file(),
+        ))
+    }
+}

@@ -16,36 +16,41 @@ use std::{
 
 use crate::{
     db::{
-        apply_resource_config, atomic_copy_database_to_file, count_query_rows, execute_duckdb,
-        fetch_schema, init_connection, paths_refer_to_same_file, prepend_utf8_bom_streaming,
+        apply_resource_config, atomic_copy_database_to_file, attach_database_file,
+        build_csv_read_expr, compute_column_profile, compute_table_diff, count_query_rows,
+        detach_database, execute_duckdb, explain_query, fetch_schema, init_connection,
+        paths_refer_to_same_file, prepend_utf8_bom_streaming, preview_csv_wizard,
         read_resource_status,
     },
     dialogs::{
-        pick_csv_files_native, pick_data_files_native, pick_db_file_native,
-        pick_excel_files_native, pick_folder_native, pick_gis_files_native,
+        pick_attach_db_file_native, pick_csv_files_native, pick_data_files_native,
+        pick_db_file_native, pick_excel_files_native, pick_folder_native, pick_gis_files_native,
         pick_save_db_path_native, pick_save_path_native, pick_save_sql_path_native,
-        pick_sql_file_native,
+        pick_save_xlsx_path_native, pick_single_csv_file_native, pick_sql_file_native,
     },
     error::{AppError, AppResult, run_blocking, run_blocking_json},
-    excel::{export_to_xlsx, import_excel_workbook, is_excel_path},
+    excel::{export_multi_sheet_xlsx, export_to_xlsx, import_excel_workbook, is_excel_path},
     spatial::{create_gis_view, ensure_spatial_loaded, get_spatial_status, is_gis_path},
     sql::{
-        build_preview_sql_for_object, is_ddl_statement, sanitize_view_name, split_sql_statements,
-        wrap_for_copy,
+        build_preview_sql_for_object, is_ddl_statement, sanitize_identifier, sanitize_view_name,
+        split_sql_statements, substitute_sql_params, wrap_for_copy,
     },
     state::{AppState, ClientGuard, ResourceConfig, current_db_info},
     types::{
-        CountRowsRequest, CountRowsResponse, CreateViewsResponse, CustomSnippet, DbActionResponse,
-        DropObjectRequest, DropResponse, ExportRequest, ExportResponse, GisImportRequest,
-        MaterializeRequest, MaterializeResponse, OpenSqlResponse, PickDirResponse,
-        PickFilesResponse, QueryRequest, QueryResponse, ResourceConfigRequest,
+        AttachDbRequest, AttachDbResponse, ColumnProfileRequest, ColumnProfileResponse,
+        CountRowsRequest, CountRowsResponse, CreateViewsResponse, CsvCreateViewResponse,
+        CsvPickResponse, CsvPreviewResponse, CsvWizardRequest, CustomSnippet, DbActionResponse,
+        DetachDbRequest, DetachDbResponse, DropObjectRequest, DropResponse, ExplainRequest,
+        ExplainResponse, ExportRequest, ExportResponse, GisImportRequest, MaterializeRequest,
+        MaterializeResponse, MultiSheetExportRequest, MultiSheetExportResponse, OpenSqlResponse,
+        PickDirResponse, PickFilesResponse, QueryRequest, QueryResponse, ResourceConfigRequest,
         ResourceStatusResponse, SaveSnippetsRequest, SaveSnippetsResponse, SaveSqlRequest,
-        SaveSqlResponse, SchemaResponse, SnippetsResponse, SpatialLoadResponse, ValidateRequest,
-        ValidateResponse, ViewSqlRequest, ViewSqlResponse,
+        SaveSqlResponse, SchemaResponse, SnippetsResponse, SpatialLoadResponse, TableDiffRequest,
+        TableDiffResponse, ValidateRequest, ValidateResponse, ViewSqlRequest, ViewSqlResponse,
     },
 };
 
-// --- Schema, Spatial, Query, Validation, Export ---
+// --- Schema, Spatial, Query, Profiler, Validation, Export ---
 
 pub async fn get_schema(State(state): State<AppState>) -> AppResult<SchemaResponse> {
     run_blocking_json(move || fetch_schema(&state)).await
@@ -74,7 +79,17 @@ pub async fn validate_sql(
     State(state): State<AppState>,
     Json(req): Json<ValidateRequest>,
 ) -> Json<ValidateResponse> {
-    let stmts = split_sql_statements(&req.sql);
+    let resolved_sql = match substitute_sql_params(&req.sql, &req.params) {
+        Ok(s) => s,
+        Err(msg) => {
+            return Json(ValidateResponse {
+                status: "error",
+                message: msg,
+            });
+        }
+    };
+
+    let stmts = split_sql_statements(&resolved_sql);
     if stmts.is_empty() {
         return Json(ValidateResponse {
             status: "empty",
@@ -83,15 +98,24 @@ pub async fn validate_sql(
     }
 
     let conn_arc = state.conn.clone();
+    let meta_arc = state.meta_conn.clone();
     let res = tokio::task::spawn_blocking(move || {
-        let conn = match conn_arc.try_lock() {
-            Ok(guard) => guard,
-            Err(_) => {
-                return ValidateResponse {
-                    status: "busy",
-                    message: "กำลังรันคำสั่งอื่นอยู่".into(),
-                };
-            }
+        let primary_guard = conn_arc.try_lock();
+        let meta_guard;
+        let conn: &Connection = match &primary_guard {
+            Ok(g) => g,
+            Err(_) => match meta_arc.try_lock() {
+                Ok(mg) => {
+                    meta_guard = mg;
+                    &meta_guard
+                }
+                Err(_) => {
+                    return ValidateResponse {
+                        status: "busy",
+                        message: "กำลังรันคำสั่งอื่นอยู่".into(),
+                    };
+                }
+            },
         };
 
         let total = stmts.len();
@@ -99,7 +123,6 @@ pub async fn validate_sql(
         for (idx, stmt_sql) in stmts.iter().enumerate() {
             if let Err(e) = conn.prepare(stmt_sql) {
                 let err_str = e.to_string();
-                // หากมีคำสั่ง DDL (เช่น CREATE TABLE/VIEW) อยู่ก่อนหน้า คำสั่งถัดไปอาจอ้างถึงชื่อที่ยังไม่ถูกสร้างจริง
                 if saw_ddl && err_str.contains("Catalog Error") {
                     return ValidateResponse {
                         status: "ok",
@@ -145,24 +168,53 @@ pub async fn run_query(
     State(state): State<AppState>,
     Json(req): Json<QueryRequest>,
 ) -> AppResult<QueryResponse> {
-    let sql = req.sql.trim().to_string();
-    if sql.is_empty() {
+    let raw = req.sql.trim();
+    if raw.is_empty() {
         return Err(AppError::bad_request("กรุณาพิมพ์คำสั่ง SQL"));
     }
-
+    let sql = substitute_sql_params(raw, &req.params).map_err(AppError::bad_request)?;
     let max_rows = req.max_rows.clamp(1, 50_000);
     let conn = state.conn.clone();
-    run_blocking_json(move || execute_duckdb(&conn, &sql, max_rows)).await
+    let ws_tx = state.ws_events_tx.clone();
+    run_blocking_json(move || execute_duckdb(&conn, &sql, max_rows, Some(&ws_tx))).await
+}
+
+pub async fn explain_query_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExplainRequest>,
+) -> AppResult<ExplainResponse> {
+    let raw = req.sql.trim();
+    if raw.is_empty() {
+        return Err(AppError::bad_request("กรุณาพิมพ์คำสั่ง SQL"));
+    }
+    let sql = substitute_sql_params(raw, &req.params).map_err(AppError::bad_request)?;
+    let conn = state.conn.clone();
+    run_blocking_json(move || explain_query(&conn, &sql)).await
+}
+
+pub async fn column_profile_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ColumnProfileRequest>,
+) -> AppResult<ColumnProfileResponse> {
+    let raw = req.sql.trim();
+    if raw.is_empty() || req.column.trim().is_empty() {
+        return Err(AppError::bad_request("ข้อมูล SQL หรือชื่อคอลัมน์ไม่ครบถ้วน"));
+    }
+    let sql = substitute_sql_params(raw, &req.params).map_err(AppError::bad_request)?;
+    let column = req.column;
+    let conn = state.conn.clone();
+    run_blocking_json(move || compute_column_profile(&conn, &sql, &column)).await
 }
 
 pub async fn count_rows(
     State(state): State<AppState>,
     Json(req): Json<CountRowsRequest>,
 ) -> AppResult<CountRowsResponse> {
-    let sql = req.sql.trim().to_string();
-    if sql.is_empty() {
+    let raw = req.sql.trim();
+    if raw.is_empty() {
         return Err(AppError::bad_request("กรุณาพิมพ์คำสั่ง SQL"));
     }
+    let sql = substitute_sql_params(raw, &req.params).map_err(AppError::bad_request)?;
     let conn = state.conn.clone();
     run_blocking_json(move || count_query_rows(&conn, &sql)).await
 }
@@ -176,12 +228,12 @@ pub async fn export_query(
     State(state): State<AppState>,
     Json(req): Json<ExportRequest>,
 ) -> AppResult<ExportResponse> {
-    let stmts = split_sql_statements(&req.sql);
+    let resolved = substitute_sql_params(&req.sql, &req.params).map_err(AppError::bad_request)?;
+    let stmts = split_sql_statements(&resolved);
     if stmts.is_empty() {
         return Err(AppError::bad_request("ไม่มีคำสั่ง SQL สำหรับ Export"));
     }
 
-    // ตรวจสอบล่วงหน้าว่าคำสั่งสุดท้ายรองรับ COPY หรือไม่ ก่อนเปิด Save Dialog
     let wrapped_preview = wrap_for_copy(stmts.last().unwrap()).map_err(AppError::bad_request)?;
 
     let save_path = tokio::task::spawn_blocking(pick_save_path_native)
@@ -285,7 +337,69 @@ pub async fn export_query(
     }))
 }
 
-// --- File Pickers & Data Import ---
+pub async fn export_multi_sheet_handler(
+    State(state): State<AppState>,
+    Json(req): Json<MultiSheetExportRequest>,
+) -> AppResult<MultiSheetExportResponse> {
+    if req.items.is_empty() {
+        return Err(AppError::bad_request(
+            "กรุณาเลือกอย่างน้อย 1 ตารางหรือคิวรีสำหรับส่งออก Excel หลายชีต",
+        ));
+    }
+
+    let mut resolved_sheets: Vec<(String, String)> = Vec::with_capacity(req.items.len());
+    for item in &req.items {
+        let sql = substitute_sql_params(&item.sql, &req.params).map_err(AppError::bad_request)?;
+        let stmts = split_sql_statements(&sql);
+        let Some(last_sql) = stmts.last() else {
+            return Err(AppError::bad_request(format!(
+                "ชีต \"{}\": ไม่พบคำสั่ง SQL ที่ส่งออกได้",
+                item.sheet_name
+            )));
+        };
+        resolved_sheets.push((item.sheet_name.clone(), last_sql.clone()));
+    }
+
+    let picked = tokio::task::spawn_blocking(pick_save_xlsx_path_native)
+        .await
+        .ok()
+        .flatten();
+
+    let Some(mut path) = picked else {
+        return Ok(Json(MultiSheetExportResponse {
+            cancelled: true,
+            path: None,
+            sheets_written: 0,
+            total_rows: 0,
+            elapsed_ms: 0,
+        }));
+    };
+    if !path.to_lowercase().ends_with(".xlsx") {
+        path.push_str(".xlsx");
+    }
+
+    let conn = state.conn.clone();
+    let path_exec = path.clone();
+    let (sheets_written, total_rows, elapsed_ms) = run_blocking(move || {
+        let start = Instant::now();
+        let conn = conn
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+        let (cnt, rows) = export_multi_sheet_xlsx(&conn, &resolved_sheets, &path_exec)?;
+        Ok((cnt, rows, start.elapsed().as_millis()))
+    })
+    .await?;
+
+    Ok(Json(MultiSheetExportResponse {
+        cancelled: false,
+        path: Some(path),
+        sheets_written,
+        total_rows,
+        elapsed_ms,
+    }))
+}
+
+// --- File Pickers, CSV Wizard & Data Import ---
 
 pub async fn pick_files() -> Json<PickFilesResponse> {
     let paths = tokio::task::spawn_blocking(pick_csv_files_native)
@@ -315,6 +429,76 @@ pub async fn pick_files() -> Json<PickFilesResponse> {
         paths,
         suggested_sql,
     })
+}
+
+pub async fn pick_csv_for_wizard() -> Json<CsvPickResponse> {
+    let picked = tokio::task::spawn_blocking(pick_single_csv_file_native)
+        .await
+        .ok()
+        .flatten();
+    match picked {
+        Some(path) => {
+            let suggested = sanitize_view_name(&path);
+            Json(CsvPickResponse {
+                cancelled: false,
+                path: Some(path),
+                suggested_view_name: Some(suggested),
+            })
+        }
+        None => Json(CsvPickResponse {
+            cancelled: true,
+            path: None,
+            suggested_view_name: None,
+        }),
+    }
+}
+
+pub async fn preview_csv_wizard_handler(
+    State(state): State<AppState>,
+    Json(req): Json<CsvWizardRequest>,
+) -> AppResult<CsvPreviewResponse> {
+    if req.path.trim().is_empty() {
+        return Err(AppError::bad_request("กรุณาเลือกไฟล์ CSV ก่อน"));
+    }
+    let conn = state.conn.clone();
+    run_blocking_json(move || preview_csv_wizard(&conn, &req)).await
+}
+
+pub async fn create_csv_wizard_view(
+    State(state): State<AppState>,
+    Json(req): Json<CsvWizardRequest>,
+) -> AppResult<CsvCreateViewResponse> {
+    if req.path.trim().is_empty() {
+        return Err(AppError::bad_request("กรุณาเลือกไฟล์ CSV ก่อน"));
+    }
+    let conn = state.conn.clone();
+    run_blocking_json(move || {
+        let view_name = req
+            .view_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(sanitize_identifier)
+            .unwrap_or_else(|| sanitize_view_name(&req.path));
+        let esc_view = view_name.replace('"', "\"\"");
+        let read_expr = build_csv_read_expr(&req);
+        let generated_sql =
+            format!("CREATE OR REPLACE VIEW \"{esc_view}\" AS\nSELECT *\nFROM {read_expr};");
+
+        let conn = conn
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+        conn.execute_batch(&generated_sql)
+            .map_err(|e| format!("สร้าง View จาก CSV Wizard ไม่สำเร็จ: {e}"))?;
+
+        let suggested_sql = format!("SELECT *\nFROM \"{esc_view}\"\nLIMIT 100;");
+        Ok(CsvCreateViewResponse {
+            view_name,
+            generated_sql,
+            suggested_sql,
+        })
+    })
+    .await
 }
 
 pub async fn create_views_from_files(
@@ -576,7 +760,6 @@ pub async fn create_view_from_folder(
         tsv_files.sort();
         json_files.sort();
 
-        // เลือกกลุ่มไฟล์ที่มีจำนวนมากที่สุด และส่งรายชื่อไฟล์ตรงเป็น Array เพื่อไม่ให้พังเมื่อชื่อโฟลเดอร์มีอักขระ glob ([ ] * ?)
         let groups: [(&str, &Vec<String>); 4] = [
             ("csv", &csv_files),
             ("parquet", &parquet_files),
@@ -684,7 +867,7 @@ pub async fn create_view_from_folder(
     .await
 }
 
-// --- Object Management (Drop / Clear / View SQL / Materialize) ---
+// --- Object Management & Table Diff ---
 
 pub async fn drop_object(
     State(state): State<AppState>,
@@ -725,12 +908,16 @@ pub async fn clear_all_objects(State(state): State<AppState>) -> AppResult<DropR
             .lock()
             .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
 
+        let primary_db: String = conn
+            .query_row("SELECT current_database()", [], |row| row.get(0))
+            .unwrap_or_else(|_| "memory".to_string());
+
         let mut views = Vec::new();
         {
             let mut stmt = conn
-                .prepare("SELECT view_name FROM duckdb_views() WHERE schema_name = 'main' AND NOT internal")
+                .prepare("SELECT view_name FROM duckdb_views() WHERE database_name = ? AND schema_name = 'main' AND NOT internal")
                 .map_err(|e| e.to_string())?;
-            let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+            let mut rows = stmt.query([primary_db.as_str()]).map_err(|e| e.to_string())?;
             while let Some(row) = rows.next().map_err(|e| e.to_string())? {
                 views.push(row.get::<_, String>(0).map_err(|e| e.to_string())?);
             }
@@ -739,9 +926,9 @@ pub async fn clear_all_objects(State(state): State<AppState>) -> AppResult<DropR
         let mut tables = Vec::new();
         {
             let mut stmt = conn
-                .prepare("SELECT table_name FROM duckdb_tables() WHERE schema_name = 'main' AND NOT internal")
+                .prepare("SELECT table_name FROM duckdb_tables() WHERE database_name = ? AND schema_name = 'main' AND NOT internal")
                 .map_err(|e| e.to_string())?;
-            let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+            let mut rows = stmt.query([primary_db.as_str()]).map_err(|e| e.to_string())?;
             while let Some(row) = rows.next().map_err(|e| e.to_string())? {
                 tables.push(row.get::<_, String>(0).map_err(|e| e.to_string())?);
             }
@@ -774,11 +961,11 @@ pub async fn get_view_sql(
         return Err(AppError::bad_request("ไม่ได้ระบุชื่อ View"));
     }
 
-    let conn_arc = state.conn.clone();
+    let conn_arc = state.meta_conn.clone();
     run_blocking_json(move || {
         let conn = conn_arc
             .lock()
-            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+            .map_err(|_| "ไม่สามารถเข้าถึง Metadata Connection ได้".to_string())?;
 
         let raw_sql: String = conn
             .query_row(
@@ -881,7 +1068,18 @@ pub async fn materialize_view(
     .await
 }
 
-// --- Database File Lifecycle (Open / Atomic Save / Reset Memory) ---
+pub async fn table_diff_handler(
+    State(state): State<AppState>,
+    Json(req): Json<TableDiffRequest>,
+) -> AppResult<TableDiffResponse> {
+    if req.table_a.trim().is_empty() || req.table_b.trim().is_empty() {
+        return Err(AppError::bad_request("กรุณาเลือกทั้ง 2 ตารางที่ต้องการเปรียบเทียบ"));
+    }
+    let conn = state.conn.clone();
+    run_blocking_json(move || compute_table_diff(&conn, &req)).await
+}
+
+// --- Database File Lifecycle (Open / Atomic Save / Reset Memory / Attach / Detach) ---
 
 pub async fn open_db_file(State(state): State<AppState>) -> AppResult<DbActionResponse> {
     let picked = tokio::task::spawn_blocking(pick_db_file_native)
@@ -899,22 +1097,13 @@ pub async fn open_db_file(State(state): State<AppState>) -> AppResult<DbActionRe
         }));
     };
 
-    let conn_arc = state.conn.clone();
-    let interrupt_arc = state.interrupt.clone();
-    let db_path_arc = state.db_path.clone();
-    let resource_cfg_arc = state.resource_cfg.clone();
-
     run_blocking_json(move || {
-        let mut conn = conn_arc
-            .lock()
-            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
-
-        let (_, existing_path) = current_db_info(&db_path_arc);
+        let (_, existing_path) = current_db_info(&state.db_path);
         if existing_path
             .as_deref()
             .is_some_and(|existing| paths_refer_to_same_file(existing, &path))
         {
-            let (db_label, db_path) = current_db_info(&db_path_arc);
+            let (db_label, db_path) = current_db_info(&state.db_path);
             return Ok(DbActionResponse {
                 cancelled: false,
                 db_label,
@@ -924,18 +1113,10 @@ pub async fn open_db_file(State(state): State<AppState>) -> AppResult<DbActionRe
         }
 
         let new_conn = Connection::open(&path).map_err(|e| e.to_string())?;
-        init_connection(&new_conn, &resource_cfg_arc);
-        let new_interrupt = new_conn.interrupt_handle();
-        *conn = new_conn;
+        init_connection(&new_conn, &state.resource_cfg);
+        state.swap_connection(new_conn, Some(path.clone()))?;
 
-        if let Ok(mut ig) = interrupt_arc.lock() {
-            *ig = new_interrupt;
-        }
-        if let Ok(mut dp) = db_path_arc.lock() {
-            *dp = Some(path.clone());
-        }
-
-        let (db_label, db_path) = current_db_info(&db_path_arc);
+        let (db_label, db_path) = current_db_info(&state.db_path);
         Ok(DbActionResponse {
             cancelled: false,
             db_label,
@@ -966,48 +1147,37 @@ pub async fn save_db_file(State(state): State<AppState>) -> AppResult<DbActionRe
         path.push_str(".duckdb");
     }
 
-    let conn_arc = state.conn.clone();
-    let interrupt_arc = state.interrupt.clone();
-    let db_path_arc = state.db_path.clone();
-    let resource_cfg_arc = state.resource_cfg.clone();
-
     run_blocking_json(move || {
-        let mut conn = conn_arc
-            .lock()
-            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
-
-        let (_, existing_path) = current_db_info(&db_path_arc);
-        if existing_path
-            .as_deref()
-            .is_some_and(|existing| paths_refer_to_same_file(existing, &path))
         {
-            conn.execute_batch("CHECKPOINT;")
-                .map_err(|e| e.to_string())?;
-            let (db_label, db_path) = current_db_info(&db_path_arc);
-            return Ok(DbActionResponse {
-                cancelled: false,
-                db_label,
-                db_path,
-                message: format!("บันทึก Checkpoint ลงไฟล์เดิมเรียบร้อย: {path}"),
-            });
-        }
+            let conn = state
+                .conn
+                .lock()
+                .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
 
-        // เขียนลงไฟล์ชั่วคราวก่อนแล้วค่อยสลับทับ เพื่อไม่ให้ไฟล์เดิมเสียหายหากเกิดข้อผิดพลาดกลางทาง
-        atomic_copy_database_to_file(&conn, &path)?;
+            let (_, existing_path) = current_db_info(&state.db_path);
+            if existing_path
+                .as_deref()
+                .is_some_and(|existing| paths_refer_to_same_file(existing, &path))
+            {
+                conn.execute_batch("CHECKPOINT;")
+                    .map_err(|e| e.to_string())?;
+                let (db_label, db_path) = current_db_info(&state.db_path);
+                return Ok(DbActionResponse {
+                    cancelled: false,
+                    db_label,
+                    db_path,
+                    message: format!("บันทึก Checkpoint ลงไฟล์เดิมเรียบร้อย: {path}"),
+                });
+            }
+
+            atomic_copy_database_to_file(&conn, &path)?;
+        }
 
         let new_conn = Connection::open(&path).map_err(|e| e.to_string())?;
-        init_connection(&new_conn, &resource_cfg_arc);
-        let new_interrupt = new_conn.interrupt_handle();
-        *conn = new_conn;
+        init_connection(&new_conn, &state.resource_cfg);
+        state.swap_connection(new_conn, Some(path.clone()))?;
 
-        if let Ok(mut ig) = interrupt_arc.lock() {
-            *ig = new_interrupt;
-        }
-        if let Ok(mut dp) = db_path_arc.lock() {
-            *dp = Some(path.clone());
-        }
-
-        let (db_label, db_path) = current_db_info(&db_path_arc);
+        let (db_label, db_path) = current_db_info(&state.db_path);
         Ok(DbActionResponse {
             cancelled: false,
             db_label,
@@ -1019,26 +1189,10 @@ pub async fn save_db_file(State(state): State<AppState>) -> AppResult<DbActionRe
 }
 
 pub async fn reset_memory_db(State(state): State<AppState>) -> AppResult<DbActionResponse> {
-    let conn_arc = state.conn.clone();
-    let interrupt_arc = state.interrupt.clone();
-    let db_path_arc = state.db_path.clone();
-    let resource_cfg_arc = state.resource_cfg.clone();
-
     run_blocking_json(move || {
-        let mut conn = conn_arc
-            .lock()
-            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
         let new_conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        init_connection(&new_conn, &resource_cfg_arc);
-        let new_interrupt = new_conn.interrupt_handle();
-        *conn = new_conn;
-
-        if let Ok(mut ig) = interrupt_arc.lock() {
-            *ig = new_interrupt;
-        }
-        if let Ok(mut dp) = db_path_arc.lock() {
-            *dp = None;
-        }
+        init_connection(&new_conn, &state.resource_cfg);
+        state.swap_connection(new_conn, None)?;
 
         Ok(DbActionResponse {
             cancelled: false,
@@ -1046,6 +1200,63 @@ pub async fn reset_memory_db(State(state): State<AppState>) -> AppResult<DbActio
             db_path: None,
             message: "สลับกลับไปใช้ฐานข้อมูล :memory: ใหม่เรียบร้อย".into(),
         })
+    })
+    .await
+}
+
+pub async fn attach_db_file(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> AppResult<AttachDbResponse> {
+    let req: AttachDbRequest = serde_json::from_slice(&body).unwrap_or_default();
+    let picked = tokio::task::spawn_blocking(pick_attach_db_file_native)
+        .await
+        .ok()
+        .flatten();
+
+    let Some(path) = picked else {
+        return Ok(Json(AttachDbResponse {
+            cancelled: true,
+            alias: None,
+            path: None,
+            db_type: None,
+            message: "ยกเลิกการ Attach ฐานข้อมูล".into(),
+        }));
+    };
+
+    let conn = state.conn.clone();
+    let read_only = req.read_only;
+    let alias_opt = req.alias;
+    run_blocking_json(move || {
+        let conn = conn
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+        let (alias, db_type) = attach_database_file(&conn, &path, alias_opt.as_deref(), read_only)?;
+        let ro_text = if read_only { " (Read-Only)" } else { "" };
+        let msg = format!("Attach ฐานข้อมูล \"{alias}\" [{db_type}{ro_text}] สำเร็จ");
+        Ok(AttachDbResponse {
+            cancelled: false,
+            alias: Some(alias),
+            path: Some(path),
+            db_type: Some(db_type),
+            message: msg,
+        })
+    })
+    .await
+}
+
+pub async fn detach_db_file(
+    State(state): State<AppState>,
+    Json(req): Json<DetachDbRequest>,
+) -> AppResult<DetachDbResponse> {
+    let conn = state.conn.clone();
+    let alias = req.alias;
+    run_blocking_json(move || {
+        let conn = conn
+            .lock()
+            .map_err(|_| "ไม่สามารถเข้าถึง Database Connection ได้".to_string())?;
+        detach_database(&conn, &alias)?;
+        Ok(DetachDbResponse { detached: alias })
     })
     .await
 }
@@ -1195,8 +1406,8 @@ pub async fn save_snippets(
 // --- RAM Monitor & Spill-to-Disk Settings ---
 
 pub async fn get_resources(State(state): State<AppState>) -> AppResult<ResourceStatusResponse> {
-    let conn_arc = state.conn.clone();
-    run_blocking_json(move || match conn_arc.try_lock() {
+    let meta_arc = state.meta_conn.clone();
+    run_blocking_json(move || match meta_arc.try_lock() {
         Ok(conn) => Ok(read_resource_status(&conn)),
         Err(_) => Ok(ResourceStatusResponse {
             busy: true,
@@ -1259,7 +1470,7 @@ pub async fn pick_temp_dir() -> Json<PickDirResponse> {
     }
 }
 
-// --- WebSocket Lifecycle & Shutdown ---
+// --- WebSocket Lifecycle & Real-Time Progress Forwarding ---
 
 pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(move |socket| handle_socket(socket, state))
@@ -1268,6 +1479,7 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> 
 async fn handle_socket(mut socket: WebSocket, state: AppState) {
     let _guard = ClientGuard::new(state.clone());
     let mut rx = state.shutdown_tx.subscribe();
+    let mut ev_rx = state.ws_events_tx.subscribe();
 
     let server_shutdown = loop {
         if *rx.borrow_and_update() {
@@ -1277,6 +1489,13 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
             res = rx.changed() => {
                 if res.is_err() || *rx.borrow_and_update() {
                     break true;
+                }
+            }
+            ev = ev_rx.recv() => {
+                if let Ok(text) = ev {
+                    if socket.send(Message::Text(text.into())).await.is_err() {
+                        break false;
+                    }
                 }
             }
             msg = socket.recv() => {

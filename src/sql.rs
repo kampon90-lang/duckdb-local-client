@@ -1,5 +1,5 @@
 use duckdb::Connection;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 fn parse_dollar_tag(bytes: &[u8], start: usize) -> Option<usize> {
     if bytes.get(start) != Some(&b'$') {
@@ -21,6 +21,187 @@ fn parse_dollar_tag(bytes: &[u8], start: usize) -> Option<usize> {
         j += 1;
     }
     None
+}
+
+fn parse_template_placeholder(s: &str) -> Option<(usize, String, Option<String>)> {
+    if !s.starts_with("{{") {
+        return None;
+    }
+    let close_idx = s[2..].find("}}")?;
+    let inner = &s[2..2 + close_idx];
+    let (name_raw, default_opt) = match inner.split_once(':') {
+        Some((n, d)) => (n.trim(), Some(d.to_string())),
+        None => (inner.trim(), None),
+    };
+    if name_raw.is_empty() {
+        return None;
+    }
+    let mut chars = name_raw.chars();
+    let first = chars.next()?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return None;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some((close_idx + 4, name_raw.to_string(), default_opt))
+}
+
+/// Extracts unique `{{var}}` / `{{var:default}}` placeholders outside SQL comments.
+#[cfg(test)]
+pub fn extract_sql_params(sql: &str) -> Vec<(String, Option<String>)> {
+    let mut found: Vec<(String, Option<String>)> = Vec::new();
+    let bytes = sql.as_bytes();
+    let mut i = 0usize;
+    let mut in_line_comment = false;
+    let mut block_depth = 0usize;
+
+    while i < bytes.len() {
+        let rest = &sql[i..];
+        let c = rest.chars().next().unwrap();
+        let clen = c.len_utf8();
+
+        if in_line_comment {
+            i += clen;
+            if c == '\n' {
+                in_line_comment = false;
+            }
+            continue;
+        }
+        if block_depth > 0 {
+            if c == '/' && bytes.get(i + 1) == Some(&b'*') {
+                i += 2;
+                block_depth += 1;
+            } else if c == '*' && bytes.get(i + 1) == Some(&b'/') {
+                i += 2;
+                block_depth -= 1;
+            } else {
+                i += clen;
+            }
+            continue;
+        }
+        if c == '-' && bytes.get(i + 1) == Some(&b'-') {
+            i += 2;
+            in_line_comment = true;
+            continue;
+        }
+        if c == '/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            block_depth = 1;
+            continue;
+        }
+
+        if c == '{' {
+            if let Some((consumed, name, default_val)) = parse_template_placeholder(rest) {
+                if let Some(existing) = found.iter_mut().find(|(n, _)| n == &name) {
+                    if existing.1.is_none() && default_val.is_some() {
+                        existing.1 = default_val;
+                    }
+                } else {
+                    found.push((name, default_val));
+                }
+                i += consumed;
+                continue;
+            }
+        }
+        i += clen;
+    }
+
+    found
+}
+
+/// Substitutes `{{var}}` and `{{var:default}}` placeholders outside SQL comments.
+pub fn substitute_sql_params(
+    sql: &str,
+    params: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    if !sql.contains("{{") {
+        return Ok(sql.to_string());
+    }
+
+    let mut out = String::with_capacity(sql.len());
+    let bytes = sql.as_bytes();
+    let mut i = 0usize;
+    let mut in_line_comment = false;
+    let mut block_depth = 0usize;
+
+    while i < bytes.len() {
+        let rest = &sql[i..];
+        let c = rest.chars().next().unwrap();
+        let clen = c.len_utf8();
+
+        if in_line_comment {
+            out.push(c);
+            i += clen;
+            if c == '\n' {
+                in_line_comment = false;
+            }
+            continue;
+        }
+        if block_depth > 0 {
+            if c == '/' && bytes.get(i + 1) == Some(&b'*') {
+                out.push_str("/*");
+                i += 2;
+                block_depth += 1;
+            } else if c == '*' && bytes.get(i + 1) == Some(&b'/') {
+                out.push_str("*/");
+                i += 2;
+                block_depth -= 1;
+            } else {
+                out.push(c);
+                i += clen;
+            }
+            continue;
+        }
+        if c == '-' && bytes.get(i + 1) == Some(&b'-') {
+            out.push_str("--");
+            i += 2;
+            in_line_comment = true;
+            continue;
+        }
+        if c == '/' && bytes.get(i + 1) == Some(&b'*') {
+            out.push_str("/*");
+            i += 2;
+            block_depth = 1;
+            continue;
+        }
+
+        if c == '{' {
+            if let Some((consumed, name, default_val)) = parse_template_placeholder(rest) {
+                let resolved = params
+                    .get(&name)
+                    .filter(|v| !v.is_empty())
+                    .cloned()
+                    .or(default_val);
+                match resolved {
+                    Some(val) => out.push_str(&val),
+                    None => {
+                        return Err(format!(
+                            "ยังไม่ได้กำหนดค่าพารามิเตอร์ {{{{{name}}}}} กรุณากรอกค่าในแถบ Parameters หรือใช้ {{{{{name}:ค่าเริ่มต้น}}}}"
+                        ));
+                    }
+                }
+                i += consumed;
+                continue;
+            }
+        }
+
+        out.push(c);
+        i += clen;
+    }
+
+    Ok(out)
+}
+
+pub fn sql_preview_line(sql: &str, max_chars: usize) -> String {
+    let compact: String = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+    if compact.chars().count() <= max_chars {
+        compact
+    } else {
+        let mut s: String = compact.chars().take(max_chars.saturating_sub(1)).collect();
+        s.push('…');
+        s
+    }
 }
 
 pub fn split_sql_statements(sql: &str) -> Vec<String> {
@@ -265,7 +446,6 @@ pub fn wrap_for_copy(target_sql: &str) -> Result<String, String> {
         ));
     }
 
-    // ใส่ขึ้นบรรทัดใหม่ก่อนวงเล็บปิดเสมอ เพื่อไม่ให้ `-- comment` ท้ายบรรทัดกลืนวงเล็บปิด
     Ok(format!("(\n{trimmed}\n)"))
 }
 
@@ -412,5 +592,27 @@ mod tests {
             sanitize_view_name("C:/data/รายงาน-สัตว์(2026).csv"),
             "รายงาน_สัตว์_2026"
         );
+    }
+
+    #[test]
+    fn sql_params_extract_and_substitute() {
+        let sql = "-- ignore {{commented}}\nSELECT '{{province:ประจวบ}}' AS p, {{limit_n}} AS n";
+        let extracted = extract_sql_params(sql);
+        assert_eq!(
+            extracted,
+            vec![
+                ("province".to_string(), Some("ประจวบ".to_string())),
+                ("limit_n".to_string(), None),
+            ]
+        );
+
+        let mut map = BTreeMap::new();
+        assert!(substitute_sql_params(sql, &map).is_err());
+
+        map.insert("limit_n".to_string(), "50".to_string());
+        let resolved = substitute_sql_params(sql, &map).unwrap();
+        assert!(resolved.contains("'ประจวบ'"));
+        assert!(resolved.contains("50 AS n"));
+        assert!(resolved.contains("{{commented}}"));
     }
 }
